@@ -1,0 +1,16 @@
+{
+  "voice": "IMITATION",
+  "count": 10,
+  "ids": [
+    "PH_03",
+    "PH_05",
+    "N2_ASK",
+    "IMIT_01",
+    "IMIT_02",
+    "IMIT_03",
+    "IMIT_04",
+    "IMIT_05",
+    "N3_ASK",
+    "ENDC_01"
+  ]
+}

@@ -1,0 +1,112 @@
+<!doctype html><meta charset="utf-8"><title>analyze</title>
+<script>
+const MAP={Alert:'ALERT',Daniel:'DANIEL',Echo:'ECHO',Elizabeth:'ELIZABETH',Imitiation:'IMITATION',Radio:'RADIO',Scientist1:'SCIENTIST1',Scientist2:'SCIENTIST2',Subject:'SUBJECT',director:'DIRECTOR','guard':'GUARD','little daniel':'LITTLE_DANIEL',Narrator:'NARRATOR','Daniel car':'DANIEL_CAR','tapes guard':'TAPES_GUARD','tapes alert':'TAPES_ALERT','tapes director':'TAPES_DIRECTOR','tapes echo':'TAPES_ECHO','tapes elizabeth':'TAPES_ELIZABETH','tapes little daniel':'TAPES_LITTLE_DANIEL','tapes nurse':'TAPES_NURSE','tapes scientist1':'TAPES_SCIENTIST1','tapes scientist2':'TAPES_SCIENTIST2','tapes tech':'TAPES_TECH'};
+const W=0.01;
+const weight=t=>{let w=0;for(const ch of t){ if(/[а-яёa-z0-9]/i.test(ch)) w+=1; }
+  w+=3*((t.match(/…|\.\.\./g)||[]).length); w+=1.5*((t.match(/,/g)||[]).length); w+=2*((t.match(/[.!?](?=\s+\S)/g)||[]).length); return w;};
+window.load = async (name) => {
+  const ab = await (await fetch('/assets-src/voice-raw/'+name+'.mp3')).arrayBuffer();
+  const buf = await new AudioContext().decodeAudioData(ab);
+  const d = buf.getChannelData(0), sr = buf.sampleRate, w = Math.floor(sr*W);
+  const env = []; for (let i=0;i+w<=d.length;i+=w){ let s=0; for(let j=0;j<w;j++) s+=d[i+j]*d[i+j]; env.push(Math.sqrt(s/w)); }
+  const man = await (await fetch('/voice-scripts/'+MAP[name]+'.manifest.json')).json();
+  const txt = (await (await fetch('/voice-scripts/'+MAP[name]+'.txt')).text()).split(/<break[^>]*\/>/).map(s=>s.trim()).filter(Boolean);
+  window.S = {name, buf, env, ids:man.ids, txt, sr}; return {dur:buf.duration, n:txt.length, ids:man.ids.length};
+};
+function runs(env, thr, minLen){ const out=[]; let st=-1;
+  for (let i=0;i<=env.length;i++){ const q=i<env.length&&env[i]<thr; if(q&&st<0) st=i; if(!q&&st>=0){ if((i-st)*W>=minLen) out.push({a:st*W,b:i*W}); st=-1; } } return out; }
+window.plan = (opts={}) => {
+  const {env,txt}=S, N=txt.length, T=env.length*W;
+  const sorted=env.slice().sort((a,b)=>a-b), p90=sorted[Math.floor(sorted.length*.9)], p10=sorted[Math.floor(sorted.length*.1)];
+  const thr = opts.thr ?? Math.max(p10*2.5, p90*0.04, 0.0015);
+  const minLen = opts.minLen ?? 0.15;
+  let all = runs(env,thr,minLen);
+  // leading / trailing silence
+  let lead=0, trail=T;
+  if (all.length && all[0].a<=0.001){ lead=all[0].b; all=all.slice(1); }
+  if (all.length && all[all.length-1].b>=T-0.02){ trail=all[all.length-1].a; all=all.slice(0,-1); }
+  const gaps=all.map(g=>({c:(g.a+g.b)/2,L:g.b-g.a,a:g.a,b:g.b}));
+  const wts=txt.map(weight), wsum=wts.reduce((a,b)=>a+b,0);
+  let r=(trail-lead-(N-1)*0.8)/wsum;
+  const M=gaps.length; let chosen=null;
+  for (let it=0; it<4; it++){
+    // DP: dp[k][j] = min cost with k boundaries chosen, last = gap j (j=-1 start)
+    const INF=1e18; const B=N-1;
+    if (B===0){ chosen=[]; break; }
+    const segCost=(from,to,k)=>{ const s=from<0?lead:gaps[from].b, e=to>=M?trail:gaps[to].a; const dur=Math.max(0.05,e-s); const exp=wts[k]*r;
+      const l=Math.log(dur/exp); return (opts.w1??6)*l*l; };
+    const dp=Array.from({length:B+1},()=>new Array(M+1).fill(INF)), par=Array.from({length:B+1},()=>new Array(M+1).fill(-2));
+    // index j in 0..M-1 ; start state stored separately as k=0 -> from=-1
+    // dp[k][j]: k boundaries chosen, last is gap j, cost includes segments 0..k-1
+    for (let j=0;j<M;j++){ dp[1][j]=segCost(-1,j,0)-(opts.w2??2.2)*Math.min(gaps[j].L,1.6); par[1][j]=-1; }
+    for (let k=2;k<=B;k++) for (let j=0;j<M;j++) for (let i=0;i<j;i++){ if(dp[k-1][i]>=INF) continue; const c=dp[k-1][i]+segCost(i,j,k-1)-(opts.w2??2.2)*Math.min(gaps[j].L,1.6); if(c<dp[k][j]){dp[k][j]=c;par[k][j]=i;} }
+    let best=INF,bj=-1; for(let j=0;j<M;j++){ if(B===0) break; if(dp[B][j]>=INF) continue; const c=dp[B][j]+segCost(j,M,B); if(c<best){best=c;bj=j;} }
+    if (B===0){ chosen=[]; break; }
+    if (bj<0) return {error:'no solution', M, N, thr};
+    chosen=[]; let j=bj; for(let k=B;k>=1;k--){ chosen.unshift(j); j=par[k][j]; }
+    // re-estimate r
+    let spans=[],bs=[lead,...chosen.map(c=>gaps[c].b)], es=[...chosen.map(c=>gaps[c].a),trail];
+    r=bs.reduce((s,_,i)=>s+(es[i]-bs[i]),0)/wsum;
+  }
+  const bs=[lead,...chosen.map(c=>gaps[c].b)], es=[...chosen.map(c=>gaps[c].a),trail];
+  const segs=bs.map((b,i)=>({id:S.ids[i], a:+b.toFixed(2), b:+es[i].toFixed(2), dur:+(es[i]-b).toFixed(2), ratio:+((es[i]-b)/(wts[i]*r)).toFixed(2), gapAfter:i<chosen.length?+gaps[chosen[i]].L.toFixed(2):null}));
+  const unchosen=gaps.filter((g,i)=>!chosen.includes(i)).map(g=>g.L).sort((a,b)=>b-a).slice(0,5).map(x=>+x.toFixed(2));
+  return {thr:+thr.toFixed(4), M, r:+r.toFixed(3), segs, maxUnchosen:unchosen};
+};
+
+function wav16(ch, sr){ const n=ch.length, b=new ArrayBuffer(44+n*2), v=new DataView(b); const ws=(o,t)=>{for(let i=0;i<t.length;i++)v.setUint8(o+i,t.charCodeAt(i));};
+  ws(0,'RIFF');v.setUint32(4,36+n*2,true);ws(8,'WAVE');ws(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,sr,true);v.setUint32(28,sr*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);ws(36,'data');v.setUint32(40,n*2,true);
+  for(let i=0;i<n;i++){ const x=Math.max(-1,Math.min(1,ch[i])); v.setInt16(44+i*2, x<0?x*32768:x*32767, true);} return b; }
+// Safe split: each boundary is placed at the quietest point of the gap between two lines, then the clip is trimmed
+// with a LOW threshold (just above the noise floor) so soft endings, breaths and whispered consonants are never cut.
+window.safeSplit = (opts={}) => {
+  const p = plan(opts); if (p.error) return p; const {env} = S, T = S.buf.duration, segs = p.segs, n = segs.length;
+  const sorted = env.slice().sort((a,b)=>a-b), floor = sorted[Math.floor(sorted.length*0.05)];
+  const low = Math.max(floor*2.2, 0.0012);
+  const E = (t) => env[Math.max(0, Math.min(env.length-1, Math.round(t/W)))];
+  const quietest = (a, b) => { let bi = a, bv = 1e9; for (let t = a; t <= b; t += W) { let v = 0; for (let k = -3; k <= 3; k++) v += E(t + k*W); if (v < bv) { bv = v; bi = t; } } return bi; };
+  const cuts = []; for (let i = 0; i < n-1; i++) cuts.push(quietest(segs[i].b, Math.max(segs[i].b, segs[i+1].a)));
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const lo = i ? cuts[i-1] : 0, hi = i < n-1 ? cuts[i] : T;
+    // nothing between two cuts is thrown away: the clip spans from the first to the last sustained sound (>= 50 ms above
+    // the noise floor) between its two cut points, so breaths, soft endings and any stray syllable stay in a clip
+    const sustained = (t, dir) => { for (let k = 0; k < 5; k++) if (E(t + dir * k * W) <= low) return false; return true; };
+    // near the speech (within 0.6 s) even a single frame above the floor counts, so short consonant tails are kept
+    const keepA = (t) => sustained(t, 1) || (E(t) > low && segs[i].a - t < 0.6), keepB = (t) => sustained(t, -1) || (E(t) > low && t - segs[i].b < 0.6);
+    let a = lo; while (a < segs[i].a && !keepA(a)) a += W;
+    let b = hi; while (b > segs[i].b && !keepB(b)) b -= W;
+    a = Math.min(a, segs[i].a); b = Math.max(b, segs[i].b);
+    a = Math.max(lo, a - 0.12); b = Math.min(hi, b + 0.22);
+    out.push({ id: segs[i].id, a, b, oldA: segs[i].a, oldB: segs[i].b, ratio: segs[i].ratio, lo, hi });
+  }
+  return { thr: p.thr, low, segs: out, maxUnchosen: p.maxUnchosen };
+};
+window.edgeDb = (a, b) => { // energy at the clip edges relative to the clip peak (dB); near 0 = cut mid-sound
+  const {env} = S; const i0 = Math.round(a/W), i1 = Math.round(b/W); let pk = 1e-9; for (let i = i0; i < i1; i++) pk = Math.max(pk, env[i] || 0);
+  const m = (s, e) => { let v = 0, c = 0; for (let i = s; i < e; i++) { v += env[i] || 0; c++; } return v / Math.max(1, c); };
+  return { start: +(20*Math.log10(m(i0, i0+3)/pk + 1e-9)).toFixed(1), end: +(20*Math.log10(m(i1-3, i1)/pk + 1e-9)).toFixed(1) };
+};
+window.exportSafe = (opts={}) => {
+  const p = safeSplit(opts); if (p.error) return p; const d = S.buf.getChannelData(0), sr = S.sr, res = [];
+  for (const sg of p.segs) {
+    const ed = edgeDb(sg.a, sg.b), pad = ed.start > -30 ? Math.floor(sr*0.1) : 0; // a take that starts right on a word gets 0.1 s of silence in front
+    const i0 = Math.floor(sg.a*sr), i1 = Math.floor(sg.b*sr), seg = new Float32Array(i1 - i0 + pad); seg.set(d.subarray(i0, i1), pad);
+    const f = Math.floor(sr*0.006); for (let k = 0; k < f && k < seg.length; k++) { const g = k/f; seg[pad+k] *= g; seg[seg.length-1-k] *= g; }
+    const bytes = new Uint8Array(wav16(seg, sr)); let bin = ''; for (let k = 0; k < bytes.length; k += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(k, k + 0x8000));
+    res.push({ id: sg.id, dur: +(sg.b - sg.a).toFixed(2), oldDur: +(sg.oldB - sg.oldA).toFixed(2), grewStart: +(sg.oldA - sg.a).toFixed(2), grewEnd: +(sg.b - sg.oldB).toFixed(2), ratio: sg.ratio, edge: edgeDb(sg.a, sg.b), b64: btoa(bin) });
+  }
+  return { low: p.low, thr: p.thr, maxUnchosen: p.maxUnchosen, clips: res };
+};
+window.exportAll = async (opts={}) => {
+  const p = plan(opts); if (p.error) return p; const d=S.buf.getChannelData(0), sr=S.sr, res=[];
+  for (let i=0;i<p.segs.length;i++){ const sg=p.segs[i];
+    const prevEnd = i? p.segs[i-1].b : 0, nextStart = i<p.segs.length-1? p.segs[i+1].a : S.buf.duration;
+    let a = Math.max(sg.a-0.07, i? (prevEnd+sg.a)/2 : 0), b = Math.min(sg.b+0.14, i<p.segs.length-1? (sg.b+nextStart)/2 : S.buf.duration);
+    const i0=Math.floor(a*sr), i1=Math.floor(b*sr), seg=new Float32Array(i1-i0); seg.set(d.subarray(i0,i1));
+    const f=Math.floor(sr*0.008); for(let k=0;k<f&&k<seg.length;k++){ const g=k/f; seg[k]*=g; seg[seg.length-1-k]*=g; }
+    const r = await fetch('http://127.0.0.1:5199/'+sg.id,{method:'POST',body:wav16(seg,sr)});
+    res.push(sg.id+' '+(b-a).toFixed(2)+'s '+await r.text()); }
+  return res;
+};
+</script>

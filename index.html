@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<script>
+  // Automated test runs (a headless browser, or ?nolock in the address): pointer lock, fullscreen and keyboard lock are
+  // replaced by stand-ins. A real lock in a headless Chrome on Windows grabs the owner's actual mouse cursor.
+  if (navigator.webdriver || /[?&]nolock\b/.test(location.search)) (function () {
+    var lockEl = null, fsEl = null, fire = function (t) { setTimeout(function () { document.dispatchEvent(new Event(t)); }, 0); };
+    Object.defineProperty(Document.prototype, 'pointerLockElement', { configurable: true, get: function () { return lockEl; } });
+    Element.prototype.requestPointerLock = function () { lockEl = this; fire('pointerlockchange'); return Promise.resolve(); };
+    Document.prototype.exitPointerLock = function () { if (!lockEl) return; lockEl = null; fire('pointerlockchange'); };
+    Object.defineProperty(Document.prototype, 'fullscreenElement', { configurable: true, get: function () { return fsEl; } });
+    Element.prototype.requestFullscreen = function () { fsEl = this; fire('fullscreenchange'); return Promise.resolve(); };
+    Document.prototype.exitFullscreen = function () { if (fsEl) { fsEl = null; fire('fullscreenchange'); } return Promise.resolve(); };
+    if (navigator.keyboard) { navigator.keyboard.lock = function () { return Promise.resolve(); }; navigator.keyboard.unlock = function () {}; }
+    window.addEventListener('keydown', function (e) { if (e.code === 'Escape' && lockEl) document.exitPointerLock(); }, true); // like a real browser
+    window.__fakeLock = true;
+  })();
+</script>
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ТРЕТИЙ ГОЛОС</title>
+<style>
+  html, body { margin:0; height:100%; background:#000; overflow:hidden; color:#fff;
+    font-family: "Courier New", Consolas, monospace; user-select:none; -webkit-user-select:none; cursor:default; }
+  canvas#view { position:fixed; inset:0; width:100%; height:100%; display:block; image-rendering:pixelated; }
+  .layer { position:fixed; inset:0; display:none; }
+  .center { flex-direction:column; align-items:center; justify-content:center; text-align:center; }
+  #menu { background:#000; z-index:50; }
+  #menu h1 { font-weight:normal; letter-spacing:.45em; font-size:34px; margin:0 0 6px; padding-left:.45em; }
+  #menu h2 { font-weight:normal; letter-spacing:.35em; font-size:14px; margin:0 0 26px; color:#aaa; padding-left:.35em; }
+  #menu .tag { color:#999; font-size:15px; margin-bottom:44px; font-style:italic; }
+  .btn { background:none; border:none; color:#fff; font:inherit; font-size:18px; letter-spacing:.2em; padding:9px 18px; cursor:pointer; opacity:.78; }
+  .btn:hover { opacity:1; text-decoration:underline; }
+  .btn[disabled] { opacity:.25; cursor:default; text-decoration:none; }
+  .slider { display:flex; align-items:center; gap:14px; margin:7px 0; font-size:14px; letter-spacing:.12em; }
+  .slider span.n { width:150px; text-align:right; color:#bbb; }
+  .slider span.v { width:44px; text-align:left; color:#bbb; }
+  input[type=range] { -webkit-appearance:none; appearance:none; width:230px; height:2px; background:#666; outline:none; cursor:pointer; }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; width:11px; height:17px; background:#fff; border:none; cursor:pointer; }
+  input[type=range]::-moz-range-thumb { width:11px; height:17px; background:#fff; border:none; border-radius:0; }
+  .note { color:#777; font-size:12px; margin-top:34px; line-height:1.7; max-width:560px; letter-spacing:.06em; }
+  select { background:#000; color:#fff; border:1px solid #555; font:inherit; padding:2px 6px; }
+  #fade { position:fixed; inset:0; background:#000; opacity:1; pointer-events:none; z-index:40; transition:opacity 1s linear; will-change:opacity; transform:translateZ(0); }
+  #howto { background:#000; z-index:46; overflow:auto; justify-content:safe center; padding:18px 0; box-sizing:border-box; }
+  #howto h2 { font-weight:normal; letter-spacing:.4em; font-size:20px; margin:0 0 4px; padding-left:.4em; }
+  #howto .sub { color:#888; font-size:12px; margin-bottom:16px; letter-spacing:.06em; }
+  #howto .cols { display:grid; grid-template-columns:1fr 1fr; gap:12px 44px; max-width:1100px; padding:0 24px; text-align:left; }
+  #howto .sec h3 { font-weight:normal; font-size:13px; letter-spacing:.3em; color:#aaa; margin:0 0 6px; border-bottom:1px solid #333; padding-bottom:4px; }
+  #howto .sec p { margin:0 0 3px; font-size:13px; line-height:1.42; color:#ddd; }
+  #howto kbd { display:inline-block; min-width:14px; padding:0 4px; border:1px solid #777; border-radius:3px; font:inherit; font-size:11px; line-height:1.35; color:#fff; text-align:center; margin-right:2px; }
+  #howto .go { margin-top:16px; color:#bbb; font-size:14px; letter-spacing:.15em; animation:hpulse 2.2s ease-in-out infinite; }
+  @keyframes hpulse { 50% { opacity:.35; } }
+  #cards { background:#000; z-index:45; padding:0 12%; }
+  #cards p { font-size:21px; line-height:1.8; letter-spacing:.06em; margin:0; opacity:0; transition:opacity 1.4s; max-width:900px; }
+  #cards .skip { position:absolute; bottom:22px; right:28px; font-size:12px; color:#666; letter-spacing:.1em; }
+  #cards .big { font-size:34px; letter-spacing:.45em; }
+  #cards .mid { font-size:14px; letter-spacing:.35em; color:#aaa; }
+  #hud { z-index:10; pointer-events:none; }
+  #subs { position:fixed; left:0; right:0; bottom:7%; text-align:center; padding:0 12%; font-size:21px; line-height:1.35; color:#eee;
+    text-shadow:0 0 3px #000, 0 0 6px #000, 1px 1px 0 #000, -1px -1px 0 #000; z-index:12; pointer-events:none; min-height:1.4em; }
+  #subs .who { color:#a9b8a0; }
+  #prompt { position:fixed; left:50%; top:57%; transform:translateX(-50%); font-size:15px; letter-spacing:.1em; color:#ddd;
+    text-shadow:0 0 3px #000, 1px 1px 0 #000; opacity:0; transition:opacity .12s; z-index:12; pointer-events:none; text-align:center; }
+  #dot { position:fixed; left:50%; top:50%; width:3px; height:3px; margin:-1px 0 0 -1px; background:rgba(255,255,255,.55); z-index:12; pointer-events:none; }
+  #choice { z-index:30; pointer-events:none; }
+  #choice .box { position:absolute; left:50%; bottom:22%; transform:translateX(-50%); text-align:center; font-size:20px; letter-spacing:.06em; }
+  #choice .opt { margin:8px 0; opacity:.9; pointer-events:auto; cursor:pointer; padding:4px 14px; }
+  #choice .opt:hover { text-decoration:underline; opacity:1; }
+  #choice .opt.silent { color:#999; font-style:italic; }
+  #choice .bar { width:260px; height:2px; background:#333; margin:12px auto 0; position:relative; }
+  #choice .bar i { position:absolute; left:0; top:0; bottom:0; background:#bbb; width:100%; }
+  #reading { z-index:25; background:rgba(0,0,0,.55); justify-content:flex-end !important; padding-right:7vw; box-sizing:border-box; }
+  #reading .paper { max-width:660px; max-height:78vh; overflow:auto; padding:26px 34px; background:#0b0b0a; border:1px solid #555; font-size:17px; line-height:1.65; text-align:left; white-space:pre-wrap; pointer-events:auto; }
+  #reading .ttl { letter-spacing:.2em; font-size:13px; color:#9a9; margin-bottom:12px; }
+  #reading .foot { margin-top:16px; font-size:12px; color:#777; letter-spacing:.1em; }
+  #pause { background:rgba(0,0,0,.92); z-index:60; }
+  #pause h2 { font-weight:normal; letter-spacing:.4em; margin:0 0 22px; }
+  #dbg { position:fixed; left:6px; top:4px; font-size:11px; color:#6f6; z-index:90; pointer-events:none; white-space:pre; display:none; }
+  #end { z-index:55; background:#000; }
+  #end h1 { font-weight:normal; letter-spacing:.5em; font-size:30px; padding-left:.5em; opacity:0; transition:opacity 3s; }
+  #click { z-index:48; background:#000; cursor:pointer; }
+  #click div { color:#888; letter-spacing:.2em; font-size:15px; }
+  #vig { position:fixed; inset:0; pointer-events:none; z-index:8; box-shadow: inset 0 0 160px rgba(0,0,0,.0); transition: box-shadow .4s; }
+  #flashdiv { position:fixed; inset:0; background:#fff; opacity:0; pointer-events:none; z-index:35; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="vig"></div>
+
+<div id="hud" class="layer" style="display:block">
+  <div id="dot"></div>
+  <div id="prompt"></div>
+  <div id="subs"></div>
+</div>
+
+<div id="choice" class="layer"><div class="box">
+  <div id="chq" style="color:#aaa;font-size:14px;margin-bottom:6px"></div>
+  <div class="opt" id="chA"></div>
+  <div class="opt silent" id="chB">1 — промолчать</div>
+  <div class="bar"><i id="chbar"></i></div>
+</div></div>
+
+<div id="reading" class="layer center"><div class="paper"><div class="ttl" id="rdT"></div><div id="rdB"></div><div class="foot" id="rdF">R — положить</div></div></div>
+
+<div id="fade"></div>
+<div id="flashdiv"></div>
+
+<div id="howto" class="layer center">
+  <h2>КАК ИГРАТЬ</h2>
+  <div class="sub">Прочитайте до начала — это окно можно открыть снова в меню паузы (Esc).</div>
+  <div class="cols">
+    <div class="sec"><h3>ДВИЖЕНИЕ</h3>
+      <p><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> — идти, мышь — смотреть по сторонам.</p>
+      <p><kbd>Shift</kbd> — бежать. Бег громкий: его слышат.</p>
+      <p><kbd>C</kbd> — присесть, ещё раз <kbd>C</kbd> — встать (<kbd>Shift</kbd> тоже поднимает). В полноэкранном режиме можно просто держать <kbd>Ctrl</kbd>. Шаги становятся тише.</p></div>
+    <div class="sec"><h3>ПРЕДМЕТЫ И ДВЕРИ</h3>
+      <p>Посмотрите прямо на предмет — внизу экрана появится подсказка, что с ним можно сделать.</p>
+      <p><kbd>E</kbd> — взять, открыть, нажать, повернуть рычаг, снять трубку.</p>
+      <p>Дверь: нажмите <kbd>E</kbd>, чтобы открыть или закрыть. Удерживайте <kbd>E</kbd> — дверь приоткроется медленно и тихо.</p>
+      <p>Из машины: когда всё взято, посмотрите налево на ручку двери и нажмите <kbd>E</kbd>.</p></div>
+    <div class="sec"><h3>ФОНАРИК</h3>
+      <p>Фонарик лежит на пассажирском сиденье машины. Сначала возьмите его: посмотрите на него и нажмите <kbd>E</kbd>.</p>
+      <p>После этого <kbd>F</kbd> включает и выключает свет — в любой момент, на ходу.</p>
+      <p>Без света в темноте почти ничего не видно. Но свет видно и издалека.</p>
+      <p>Фонарик и магнитофон Даниэль держит при себе — на экране виден только луч. Руки появляются, когда он что-то берёт или открывает.</p></div>
+    <div class="sec"><h3>ОСМОТР И ДОКУМЕНТЫ</h3>
+      <p>Взятая вещь подносится к глазам. Двигайте мышью, чтобы повернуть её.</p>
+      <p>Текст документа появляется на экране по-русски.</p>
+      <p><kbd>R</kbd> или правая кнопка мыши — убрать вещь и продолжить.</p></div>
+    <div class="sec"><h3>ЧТО У ВАС С СОБОЙ</h3>
+      <p>Отдельного инвентаря нет. Всё, что вы взяли, Даниэль носит с собой и использует сам, когда нужно:</p>
+      <p>фонарик, магнитофон, пропуск, фото. Пропуск сам открывает двери с надписью «нужен пропуск».</p>
+      <p><kbd>Tab</kbd> — ещё раз посмотреть уже найденные документы и фотографии (нажимайте снова, чтобы листать).</p></div>
+    <div class="sec"><h3>МАГНИТОФОН И КАССЕТЫ</h3>
+      <p>Магнитофон тоже лежит в машине — возьмите его.</p>
+      <p>Найдя кассету, возьмите её (<kbd>E</kbd>) и нажмите <kbd>E</kbd> ещё раз — она вставится в магнитофон и заиграет.</p>
+      <p>Нажмёте <kbd>R</kbd> — кассета останется на месте, её можно взять позже.</p></div>
+    <div class="sec"><h3>ЕСЛИ ЗА ВАМИ ГОНЯТСЯ</h3>
+      <p>Оружия нет. Прячьтесь: у шкафчика нажмите <kbd>E</kbd> — «Спрятаться», ещё раз <kbd>E</kbd> — выйти.</p>
+      <p>Подберите банку или обломок (<kbd>E</kbd>) и бросьте (<kbd>Q</kbd>): шум отвлечёт. Закрывайте двери, гасите фонарик.</p>
+      <p>Если вас поймают — игра продолжится с того же места, ничего не теряется.</p></div>
+    <div class="sec"><h3>ВЫБОР И ПАУЗА</h3>
+      <p>Иногда вам зададут вопрос. Появятся два ответа: <kbd>2</kbd> — ответить, <kbd>1</kbd> — промолчать. Если ничего не нажимать, Даниэль промолчит.</p>
+      <p><kbd>Esc</kbd> — пауза: громкость, яркость, субтитры, разрешение и это окно.</p>
+      <p>Игра сохраняется сама. Играйте в наушниках.</p></div>
+  </div>
+  <div class="go" id="howtoGo">НАЖМИТЕ E ИЛИ ПРОБЕЛ, ЧТОБЫ НАЧАТЬ</div>
+</div>
+<div id="cards" class="layer center"><div id="cardbox" style="min-height:240px;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:20px"></div><div class="skip">ПРОБЕЛ — пропустить</div></div>
+
+<div id="end" class="layer center"><h1 id="endtxt"></h1></div>
+
+<div id="click" class="layer center"><div id="clicktxt">нажмите, чтобы продолжить</div></div>
+
+<div id="menu" class="layer center" style="display:flex">
+  <h1>ТРЕТИЙ ГОЛОС</h1>
+  <h2>THE THIRD VOICE</h2>
+  <div class="tag">Некоторым голосам лучше не отвечать.</div>
+  <div class="slider"><span class="n">ГРОМКОСТЬ</span><input id="m_master" type="range" min="0" max="100" value="80"><span class="v" id="m_master_v">80</span></div>
+  <div class="slider"><span class="n">ПОЛНЫЙ ЭКРАН</span><input id="m_fs" type="checkbox" checked><span class="v" style="font-size:11px;opacity:.6;width:auto">не даёт Ctrl+W закрыть вкладку</span></div>
+  <div style="height:22px"></div>
+  <button class="btn" id="btnStart">НАЧАТЬ</button>
+  <button class="btn" id="btnContinue" disabled>ПРОДОЛЖИТЬ</button>
+  <div class="note">Играйте в наушниках — звук объёмный.<br>WASD — ходьба · Shift — бег · C — присесть · Мышь — обзор<br>E — взять / открыть · F — фонарик · R — положить · Esc — пауза</div>
+</div>
+
+<div id="pause" class="layer center">
+  <h2>ПАУЗА</h2>
+  <div class="slider"><span class="n">ОБЩАЯ</span><input id="p_master" type="range" min="0" max="100" value="80"><span class="v"></span></div>
+  <div class="slider"><span class="n">МУЗЫКА</span><input id="p_music" type="range" min="0" max="100" value="80"><span class="v"></span></div>
+  <div class="slider"><span class="n">ГОЛОСА</span><input id="p_voice" type="range" min="0" max="100" value="100"><span class="v"></span></div>
+  <div class="slider"><span class="n">ЭФФЕКТЫ</span><input id="p_sfx" type="range" min="0" max="100" value="100"><span class="v"></span></div>
+  <div class="slider"><span class="n">ЯРКОСТЬ</span><input id="p_bright" type="range" min="60" max="180" value="100"><span class="v"></span></div>
+  <div class="slider"><span class="n">СУБТИТРЫ</span><input id="p_subs" type="checkbox" checked><span class="v"></span></div>
+  <div class="slider"><span class="n">РАЗРЕШЕНИЕ</span>
+    <select id="p_res"><option value="270">480×270</option><option value="360" selected>640×360</option><option value="540">960×540</option></select><span class="v"></span></div>
+  <div style="height:16px"></div>
+  <button class="btn" id="btnResume">ПРОДОЛЖИТЬ</button>
+  <button class="btn" id="btnHowto" style="font-size:14px">КАК ИГРАТЬ</button>
+  <button class="btn" id="btnNew" style="font-size:12px;opacity:.35">начать заново</button>
+</div>
+
+<div id="dbg"></div>
+<script>
+  // Double-clicked index.html (file://): Chrome blocks module scripts and fetch there, so load the classic-script build
+  // (standalone/, made by `npm run build`) with the audio embedded: standalone/boot.js loads the audio packs
+  // (standalone/audio-N/pack.js) and then standalone/game.js. Served over http (npm run dev) this does nothing.
+  if (location.protocol === 'file:') document.write('<script src="standalone/boot.js" onerror="document.body.insertAdjacentHTML(\'beforeend\',\'<div style=&quot;position:fixed;left:0;right:0;bottom:30px;text-align:center;color:#c66;font:14px monospace;z-index:99&quot;>Нет папки standalone — выполните npm run build</div>\')"><\/script>');
+</script>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

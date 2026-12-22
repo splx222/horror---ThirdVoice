@@ -1,0 +1,92 @@
+<!doctype html><meta charset="utf-8"><title>sfx lab</title>
+<script type="module">
+// Measures the synthesized sounds and the raw recordings (assets-src/sfx-raw) and renders processed WAVs.
+import * as SYN from '/src/audio/synth.js';
+const SR_SYN = 22050;
+// loudness of the "active" part: mean power of 50 ms frames within 30 dB of the loudest frame (a crude gated RMS)
+function stats(d, sr) {
+  const f = Math.max(1, Math.floor(sr * 0.05)), n = Math.floor(d.length / f), r = new Float32Array(n);
+  let peak = 0; for (let i = 0; i < d.length; i++) { const a = Math.abs(d[i]); if (a > peak) peak = a; }
+  for (let i = 0; i < n; i++) { let s = 0; for (let j = 0; j < f; j++) { const v = d[i * f + j]; s += v * v; } r[i] = Math.sqrt(s / f); }
+  const mx = Math.max(...r, 1e-9), gate = mx * Math.pow(10, -30 / 20); let s = 0, c = 0; for (const v of r) if (v > gate) { s += v * v; c++; }
+  const lead = r.findIndex((v) => v > mx * 0.05) * 0.05; let tail = 0; for (let i = n - 1; i >= 0; i--) if (r[i] > mx * 0.05) { tail = (n - 1 - i) * 0.05; break; }
+  return { dur: d.length / sr, peakDb: 20 * Math.log10(peak + 1e-9), rmsDb: 10 * Math.log10(s / Math.max(1, c) + 1e-12), maxFrameDb: 20 * Math.log10(mx), lead, tail };
+}
+window.synthStats = () => { const out = {}; for (const k of SYN.keys()) { try { const d = SYN.generate(k); if (d) out[k] = stats(d, SR_SYN); } catch (e) { out[k] = { error: String(e) }; } } return out; };
+const ctx = new AudioContext();
+window.decode = async (name) => { const ab = await (await fetch('/assets-src/sfx-raw/' + name.split('/').map(encodeURIComponent).join('/'))).arrayBuffer(); const b = await ctx.decodeAudioData(ab); window._b = b; return b; };
+const mono = (b) => { const d = new Float32Array(b.length); for (let c = 0; c < b.numberOfChannels; c++) { const x = b.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] += x[i] / b.numberOfChannels; } return d; };
+window.fileStats = async (name) => { const b = await window.decode(name); return { ...stats(mono(b), b.sampleRate), sr: b.sampleRate, ch: b.numberOfChannels }; };
+window.SYN = SYN; window.stats = stats; window.mono = mono; window.ctx = ctx;
+window.ready = true;
+// ---------------- processing ----------------
+const bufCache = {};
+async function srcBuf(name) { if (!bufCache[name]) bufCache[name] = await window.decode(name); return bufCache[name]; }
+// render a segment of a file: resample to sr, channels ch, playback rate (pitch), filters
+async function renderSeg(name, { sr = 44100, ch = 1, rate = 1, lp, hp, start = 0, len } = {}) {
+  const b = await srcBuf(name); const avail = (b.duration - start) / rate; const L = Math.max(0.05, Math.min(len ?? avail, avail));
+  const oc = new OfflineAudioContext(ch, Math.ceil(L * sr), sr); const s = oc.createBufferSource(); s.buffer = b; s.playbackRate.value = rate;
+  let n = s; if (hp) { const f = oc.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = hp; f.Q.value = 0.6; n.connect(f); n = f; }
+  if (lp) { const f = oc.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = lp; f.Q.value = 0.6; n.connect(f); n = f; }
+  n.connect(oc.destination); s.start(0, start, L * rate); const r = await oc.startRendering();
+  const out = []; for (let c = 0; c < ch; c++) out.push(new Float32Array(r.getChannelData(Math.min(c, r.numberOfChannels - 1)))); return out;
+}
+const mix = (chs) => { if (chs.length === 1) return chs[0]; const d = new Float32Array(chs[0].length); for (const c of chs) for (let i = 0; i < d.length; i++) d[i] += c[i] / chs.length; return d; };
+const env = (d, sr, w = 0.005) => { const f = Math.max(1, Math.floor(sr * w)), n = Math.floor(d.length / f), e = new Float32Array(n); for (let i = 0; i < n; i++) { let s = 0; for (let j = 0; j < f; j++) { const v = d[i * f + j]; s += v * v; } e[i] = Math.sqrt(s / f); } return { e, f }; };
+// onsets: a frame rises above `thr` (relative to the loudest frame) after at least `gap` s of frames below thr*0.5
+function onsets(d, sr, { thr = 0.12, gap = 0.12 } = {}) {
+  const { e, f } = env(d, sr); const mx = Math.max(...e); const T = mx * thr, q = Math.round(gap * sr / f); const out = []; let quiet = q;
+  for (let i = 0; i < e.length; i++) { if (e[i] > T && quiet >= q) { let pk = 0; for (let j = i; j < Math.min(e.length, i + Math.round(0.08 * sr / f)); j++) pk = Math.max(pk, e[j]); out.push({ t: i * f / sr, pk }); quiet = 0; } else if (e[i] < T * 0.5) quiet++; else if (e[i] < T) quiet += 0.5; else quiet = 0; }
+  return out;
+}
+const cut = (chs, a, b) => chs.map((c) => c.slice(Math.max(0, a), Math.min(c.length, b)));
+function fades(chs, sr, fin = 0.003, fout = 0.03) { const n = chs[0].length, a = Math.min(n / 2, Math.round(fin * sr)), b = Math.min(n / 2, Math.round(fout * sr)); for (const c of chs) { for (let i = 0; i < a; i++) c[i] *= i / a; for (let i = 0; i < b; i++) c[n - 1 - i] *= Math.pow(i / b, 1.5); } return chs; }
+// cut the tail where it decays below tailDb (relative to the loudest frame)
+function tailTrim(chs, sr, tailDb = -48, min = 0.05) { const d = mix(chs); const { e, f } = env(d, sr, 0.01); const mx = Math.max(...e); let end = e.length - 1; while (end > 0 && e[end] < mx * Math.pow(10, tailDb / 20)) end--; const n = Math.max(Math.round(min * sr), Math.min(d.length, (end + 3) * f)); return cut(chs, 0, n); }
+function startTrim(chs, sr, rel = 0.06, pre = 0.006) { const d = mix(chs); const { e, f } = env(d, sr); const mx = Math.max(...e); const i = e.findIndex((v) => v > mx * rel); return cut(chs, Math.max(0, i * f - Math.round(pre * sr)), d.length); }
+// seamless loop: take len + xf, equal-power crossfade the extra tail into the head
+function loopify(chs, sr, len, xf) { const L = Math.round(len * sr), X = Math.min(Math.round(xf * sr), chs[0].length - L); if (X <= 0) return cut(chs, 0, L);
+  return chs.map((c) => { const o = c.slice(0, L); for (let i = 0; i < X; i++) { const t = i / X; o[i] = c[i] * Math.sin(t * Math.PI / 2) + c[L + i] * Math.cos(t * Math.PI / 2); } return o; }); }
+// rhythm period (s) from the envelope autocorrelation in [pmin, pmax]
+function period(d, sr, pmin, pmax) { const { e, f } = env(d, sr, 0.01); const m = e.reduce((a, b) => a + b, 0) / e.length; const x = e.map((v) => v - m); let best = 0, bl = 0;
+  for (let l = Math.round(pmin / 0.01); l <= Math.round(pmax / 0.01); l++) { let s = 0; for (let i = 0; i + l < x.length; i++) s += x[i] * x[i + l]; s /= (x.length - l); if (s > best) { best = s; bl = l; } } return bl * f / sr; }
+function gainTo(chs, sr, target, peakMax = 0.97) { const st = stats(mix(chs), sr); let g = Math.pow(10, (target - st.rmsDb) / 20); let pk = 0; for (const c of chs) for (const v of c) pk = Math.max(pk, Math.abs(v));
+  let limited = false; if (pk * g > peakMax) { // soft-knee limit the few transient peaks instead of dropping the whole level (at most 6 dB of limiting)
+    const lim = Math.min(g, (peakMax / pk) * 2); const k = peakMax; for (const c of chs) for (let i = 0; i < c.length; i++) { const v = c[i] * lim; const a = Math.abs(v); c[i] = a <= k * 0.7 ? v : Math.sign(v) * (k * 0.7 + (k * 0.3) * Math.tanh((a - k * 0.7) / (k * 0.3))); }
+    limited = true; } else for (const c of chs) for (let i = 0; i < c.length; i++) c[i] *= g;
+  const st2 = stats(mix(chs), sr); return { before: +st.rmsDb.toFixed(1), after: +st2.rmsDb.toFixed(1), limited }; }
+function wav(chs, sr) { const n = chs[0].length, ch = chs.length, b = new ArrayBuffer(44 + n * ch * 2), v = new DataView(b); const w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  w(0, 'RIFF'); v.setUint32(4, 36 + n * ch * 2, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, ch, true); v.setUint32(24, sr, true); v.setUint32(28, sr * ch * 2, true); v.setUint16(32, ch * 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * ch * 2, true);
+  let o = 44; for (let i = 0; i < n; i++) for (let c = 0; c < ch; c++) { const s = Math.max(-1, Math.min(1, chs[c][i])); v.setInt16(o, s < 0 ? s * 32768 : s * 32767, true); o += 2; }
+  let bin = ''; const u = new Uint8Array(b); for (let i = 0; i < u.length; i += 32768) bin += String.fromCharCode.apply(null, u.subarray(i, i + 32768)); return btoa(bin); }
+// pick event windows from a file: 'first' onset, 'loudest' onset, or the n loudest separated onsets
+async function events(name, o) { const seg = await renderSeg(name, { ...o, len: undefined, start: o.from ?? 0 }); const d = mix(seg); const sr = o.sr ?? 44100; let on = onsets(d, sr, { thr: o.thr ?? 0.12, gap: o.gap ?? 0.12 }); return { seg, sr, on }; }
+window.process = async (spec) => {
+  for (const k in bufCache) if (k !== spec.src) delete bufCache[k]; window._b = null;
+  const sr = spec.sr ?? 44100, out = [];
+  const base = { sr, ch: spec.ch ?? 1, rate: spec.rate ?? 1, lp: spec.lp, hp: spec.hp };
+  const finish = (chs, key, extra = {}) => { const g = gainTo(chs, sr, spec.target); out.push({ key, b64: wav(chs, sr), dur: +(chs[0].length / sr).toFixed(2), ...g, ...extra }); };
+  if (spec.type === 'loop') {
+    let len = spec.len, b = await srcBuf(spec.src); const xf = spec.xf ?? Math.min(1.5, len * 0.12);
+    let start = spec.start ?? 0; const avail = (b.duration - start) / (spec.rate ?? 1); if (len + xf > avail) len = Math.max(0.5, avail - xf);
+    if (spec.period) { const probe = await renderSeg(spec.src, { ...base, start, len: Math.min(avail, 30) }); const P = period(mix(probe), sr, spec.period[0], spec.period[1]); const k = Math.max(1, Math.round(len / P)); len = Math.min(k * P, avail - xf); while (len + xf > avail && len > P) len -= P; out.period = P; }
+    const chs = await renderSeg(spec.src, { ...base, start, len: len + xf }); finish(loopify(chs, sr, len, xf), spec.key, { period: out.period ? +out.period.toFixed(3) : undefined });
+  } else if (spec.type === 'slice') {
+    const { seg, on } = await events(spec.src, { ...base, from: spec.from, thr: spec.thr, gap: spec.gap });
+    let picks = on.map((q, i) => ({ ...q, next: on[i + 1] ? on[i + 1].t : seg[0].length / sr })).filter((q) => q.next - q.t > (spec.minLen ?? 0.12));
+    picks.sort((a, b) => b.pk - a.pk); picks = picks.slice(0, spec.n * 2).sort((a, b) => a.t - b.t); // the strongest, in order, then spread
+    const chosen = []; const step = picks.length / spec.n; for (let i = 0; i < spec.n && picks.length; i++) chosen.push(picks[Math.min(picks.length - 1, Math.floor(i * step))]);
+    chosen.forEach((q, i) => { const a = Math.round((q.t - (spec.pre ?? 0.006)) * sr), bEnd = Math.round(Math.min(q.next - 0.01, q.t + spec.len) * sr); let chs = cut(seg, a, bEnd); chs = tailTrim(chs, sr, spec.tailDb ?? -40); fades(chs, sr, 0.002, Math.min(0.06, chs[0].length / sr * 0.3)); finish(chs, spec.keys ? spec.keys[i] : `${spec.key}_${i}`, { at: +q.t.toFixed(2) }); });
+  } else if (spec.type === 'segments') { // evenly spaced windows of a continuous sound (breathing)
+    const b = await srcBuf(spec.src); const total = b.duration - (spec.from ?? 0); for (let i = 0; i < spec.n; i++) { const st = (spec.from ?? 0) + (total - spec.len) * (spec.n === 1 ? 0 : i / (spec.n - 1)); let chs = await renderSeg(spec.src, { ...base, start: st, len: spec.len }); fades(chs, sr, 0.03, 0.15); finish(chs, spec.keys ? spec.keys[i] : `${spec.key}_${i}`, { at: +st.toFixed(2) }); }
+  } else { // oneshot
+    let chs; if (spec.pick && spec.pick !== 'start') { const { seg, on } = await events(spec.src, { ...base, from: spec.from, thr: spec.thr, gap: spec.gap }); let q = on[0]; if (spec.pick === 'loudest') q = on.reduce((a, b) => (b.pk > a.pk ? b : a), on[0]); if (typeof spec.pick === 'number') q = on[Math.min(on.length - 1, spec.pick)];
+      const a = Math.round(Math.max(0, q.t - (spec.pre ?? 0.01)) * sr); chs = cut(seg, a, a + Math.round(spec.maxLen * sr)); }
+    else { chs = await renderSeg(spec.src, { ...base, start: spec.from ?? 0, len: spec.maxLen }); chs = startTrim(chs, sr, spec.startRel ?? 0.06); chs = cut(chs, 0, Math.round(spec.maxLen * sr)); }
+    chs = tailTrim(chs, sr, spec.tailDb ?? -45); fades(chs, sr, 0.003, Math.min(spec.fadeOut ?? 0.25, chs[0].length / sr * 0.25)); finish(chs, spec.key);
+  }
+  return out;
+};
+window.ready2 = true;
+
+</script>

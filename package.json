@@ -1,0 +1,20 @@
+{
+  "name": "third-voice",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5173 --open",
+    "dev:quiet": "vite --host 127.0.0.1 --port 5173",
+    "build": "vite build && vite build -c vite.file.config.js && node tools/make-audio-pack.mjs",
+    "preview": "vite preview",
+    "voices": "node tools/make-voice-scripts.mjs",
+    "build:file": "vite build -c vite.file.config.js && node tools/make-audio-pack.mjs"
+  },
+  "dependencies": {
+    "three": "latest"
+  },
+  "devDependencies": {
+    "vite": "latest"
+  }
+}

@@ -1,0 +1,12 @@
+import { launch } from './lib.mjs';
+const T = await launch(); const p = T.page; const ev = (fn, a) => p.evaluate(fn, a);
+await T.go('http://localhost:5173/?debug&scene=3'); await p.locator('#btnStart').click();
+await T.until('G.state.scene === 3', 30, 's3'); T.check('background build finished', await T.until('G.prewarmed && G.synthWarm', 90, 'prewarm'));
+await ev(() => { G.player.teleport(13.6, 0, -39, Math.PI / 2); }); await ev(() => G.onElevatorCall()); await T.until('G.elevatorReady', 20, 'ready');
+await ev(() => { window._ft = []; let l = performance.now(); const f = () => { const n = performance.now(); window._ft.push([n - l, G.state.scene, G.player.pos.y, G.renderer.gl.info.programs.length, G.renderer.gl.info.memory.textures, G.renderer.gl.info.memory.geometries]); l = n; requestAnimationFrame(f); }; requestAnimationFrame(f); });
+const t0 = Date.now(); await ev(() => G.onElevatorDown());
+T.check('arrived (scene 5)', await T.until('G.state.scene === 5', 40, 's5')); console.log('lever to doors open + exit:', ((Date.now() - t0) / 1000).toFixed(1), 's');
+const ctx = await ev(() => { const f = window._ft; const i = f.findIndex((x, k) => k > 3 && x[0] > 40); return JSON.stringify(f.slice(Math.max(0, i - 3), i + 3).map((x) => x.map((v) => +(+v).toFixed(1)))); }); console.log('around:', ctx);
+const r = await ev(() => { const f = window._ft.slice(3); const big = f.filter((x) => x[0] > 40); return { max: Math.max(...f.map((x) => x[0])).toFixed(1), n: f.length, med: f.map((x) => x[0]).sort((a, b) => a - b)[f.length >> 1].toFixed(1), big: big.slice(0, 8).map((x) => x.map((v) => +(+v).toFixed(1))) }; });
+console.log('frames', r.n, 'median ms', r.med, 'max ms', r.max, 'long >40ms:', JSON.stringify(r.big));
+await T.report();

@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Сплиттер голосов</title>
+<style>
+  body { background:#000; color:#ddd; font:14px/1.5 Consolas, monospace; margin:24px; max-width:900px; }
+  h1 { font-size:18px; font-weight:normal; letter-spacing:2px; }
+  .drop { border:1px dashed #666; padding:18px; margin:10px 0; }
+  .drop.over { border-color:#fff; }
+  button, input { font:inherit; }
+  button { background:#111; color:#fff; border:1px solid #555; padding:6px 14px; cursor:pointer; }
+  button:hover { border-color:#fff; }
+  canvas { width:100%; height:120px; background:#080808; display:block; margin:8px 0; }
+  table { border-collapse:collapse; width:100%; }
+  td, th { border-bottom:1px solid #222; padding:2px 8px; text-align:left; }
+  .ok { color:#8f8; } .bad { color:#f88; }
+</style>
+</head>
+<body>
+<h1>СПЛИТТЕР ГОЛОСОВ — «ТРЕТИЙ ГОЛОС»</h1>
+<p>1) Перетащите сюда <b>mp3/wav</b> от ElevenLabs. 2) Перетащите <b>&lt;ГОЛОС&gt;.manifest.json</b>. 3) Подберите порог. 4) «Сохранить все».</p>
+<div id="drop" class="drop">Перетащите файлы сюда (аудио + manifest.json) или <input id="pick" type="file" multiple accept="audio/*,.json"></div>
+<div id="info"></div>
+<canvas id="wave" width="1600" height="240"></canvas>
+<p>
+  Порог тишины: <input id="thr" type="range" min="0.002" max="0.08" step="0.001" value="0.012"> <span id="thrv"></span>
+  &nbsp; Мин. пауза, сек: <input id="gap" type="range" min="0.6" max="3" step="0.1" value="1.4"> <span id="gapv"></span>
+  &nbsp; Отступ, сек: <input id="pad" type="range" min="0" max="0.4" step="0.01" value="0.12"> <span id="padv"></span>
+</p>
+<p><button id="play">▶ прослушать выбранный</button> <button id="save">Сохранить все (.wav)</button> <span id="status"></span></p>
+<table id="tbl"></table>
+<script>
+let ctx = new (window.AudioContext || window.webkitAudioContext)();
+let buffer = null, manifest = null, segs = [], sel = 0, src = null, name = '';
+const $ = (id) => document.getElementById(id);
+function ranges() { $('thrv').textContent = $('thr').value; $('gapv').textContent = $('gap').value; $('padv').textContent = $('pad').value; }
+['thr', 'gap', 'pad'].forEach((id) => $(id).addEventListener('input', () => { ranges(); analyze(); }));
+ranges();
+
+async function handleFiles(files) {
+  for (const f of files) {
+    if (f.name.endsWith('.json')) manifest = JSON.parse(await f.text());
+    else { name = f.name; buffer = await ctx.decodeAudioData(await f.arrayBuffer()); }
+  }
+  analyze();
+}
+$('pick').addEventListener('change', (e) => handleFiles(e.target.files));
+const drop = $('drop');
+drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
+drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); handleFiles(e.dataTransfer.files); });
+
+function analyze() {
+  if (!buffer) return;
+  const sr = buffer.sampleRate, ch = buffer.getChannelData(0);
+  const win = Math.floor(sr * 0.02), thr = +$('thr').value, minGap = +$('gap').value, pad = +$('pad').value;
+  const n = Math.floor(ch.length / win), loud = new Uint8Array(n);
+  for (let i = 0; i < n; i++) { let s = 0; for (let j = 0; j < win; j++) { const v = ch[i * win + j]; s += v * v; } loud[i] = Math.sqrt(s / win) > thr ? 1 : 0; }
+  // find speech runs; merge runs separated by gaps shorter than minGap
+  const runs = []; let start = -1;
+  for (let i = 0; i < n; i++) { if (loud[i] && start < 0) start = i; if (!loud[i] && start >= 0) { runs.push([start, i]); start = -1; } }
+  if (start >= 0) runs.push([start, n]);
+  const merged = [];
+  for (const r of runs) {
+    const last = merged[merged.length - 1];
+    if (last && (r[0] - last[1]) * 0.02 < minGap) last[1] = r[1]; else merged.push([r[0], r[1]]);
+  }
+  segs = merged.map(([a, b]) => ({ a: Math.max(0, a * 0.02 - pad), b: Math.min(buffer.duration, b * 0.02 + pad) }));
+  render();
+}
+function render() {
+  const want = manifest ? manifest.ids.length : null;
+  const cls = want === null ? '' : segs.length === want ? 'ok' : 'bad';
+  $('info').innerHTML = `${name}: ${buffer.duration.toFixed(1)} с — найдено кусков: <b class="${cls}">${segs.length}</b>` + (want !== null ? ` из ${want} ожидаемых` : ' (manifest не загружен)');
+  const cv = $('wave'), g = cv.getContext('2d'); g.clearRect(0, 0, cv.width, cv.height);
+  const ch = buffer.getChannelData(0), step = Math.floor(ch.length / cv.width);
+  g.fillStyle = '#888';
+  for (let x = 0; x < cv.width; x++) { let m = 0; for (let j = 0; j < step; j += 16) m = Math.max(m, Math.abs(ch[x * step + j] || 0)); g.fillRect(x, 120 - m * 115, 1, m * 230); }
+  segs.forEach((s, i) => { g.fillStyle = i === sel ? 'rgba(120,255,120,.35)' : 'rgba(255,255,255,.14)'; g.fillRect(s.a / buffer.duration * cv.width, 0, (s.b - s.a) / buffer.duration * cv.width, 240); });
+  $('tbl').innerHTML = '<tr><th>#</th><th>ID</th><th>начало</th><th>длина</th></tr>' + segs.map((s, i) => `<tr style="cursor:pointer;${i === sel ? 'background:#121;' : ''}" onclick="sel=${i};render()"><td>${i + 1}</td><td>${manifest ? (manifest.ids[i] || '—') : ''}</td><td>${s.a.toFixed(2)}</td><td>${(s.b - s.a).toFixed(2)}</td></tr>`).join('');
+}
+$('play').onclick = () => {
+  if (!segs[sel]) return; if (src) try { src.stop(); } catch (e) {}
+  src = ctx.createBufferSource(); src.buffer = buffer; src.connect(ctx.destination); src.start(0, segs[sel].a, segs[sel].b - segs[sel].a);
+};
+function wav(buf, a, b) {
+  const sr = buf.sampleRate, i0 = Math.floor(a * sr), i1 = Math.floor(b * sr), n = i1 - i0, ch = buf.getChannelData(0);
+  const ab = new ArrayBuffer(44 + n * 2), v = new DataView(ab);
+  const w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) { const s = Math.max(-1, Math.min(1, ch[i0 + i])); v.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true); }
+  return new Blob([ab], { type: 'audio/wav' });
+}
+$('save').onclick = async () => {
+  if (!manifest) { alert('Сначала загрузите manifest.json'); return; }
+  if (segs.length !== manifest.ids.length && !confirm(`Кусков ${segs.length}, а ожидалось ${manifest.ids.length}. Всё равно сохранить?`)) return;
+  const n = Math.min(segs.length, manifest.ids.length);
+  for (let i = 0; i < n; i++) {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(wav(buffer, segs[i].a, segs[i].b)); a.download = manifest.ids[i] + '.wav';
+    document.body.appendChild(a); a.click(); a.remove(); await new Promise((r) => setTimeout(r, 180));
+  }
+  $('status').textContent = `Сохранено ${n}. Положите файлы в public/assets/audio/voice/`;
+};
+</script>
+</body>
+</html>

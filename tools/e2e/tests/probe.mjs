@@ -1,0 +1,10 @@
+import { launch } from '../lib.mjs';
+const T = await launch({ url: 'http://localhost:5173/?debug' });
+T.page.on('response', (r) => { if (r.status() === 404) console.log('404:', r.url()); });
+await T.go(); await T.page.locator('#btnStart').click(); await T.sleep(2000);
+console.log('locked:', await T.page.evaluate(() => ({ l: G.input.locked, el: !!document.pointerLockElement })));
+await T.page.keyboard.press('Escape'); await T.sleep(300);
+console.log('after esc', await T.page.evaluate(() => ({ l: G.input.locked, p: G.ui.paused })));
+await T.page.evaluate(() => document.exitPointerLock()); await T.sleep(500);
+console.log('after exitPointerLock', await T.page.evaluate(() => ({ l: G.input.locked, p: G.ui.paused })));
+await T.browser.close();

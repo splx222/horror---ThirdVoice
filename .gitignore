@@ -1,0 +1,18 @@
+# dependencies and build output (npm install and npm run build make these again)
+node_modules/
+dist/
+.wrangler/
+
+# secrets and local settings
+.env
+.env.*
+.claude/settings.local.json
+
+# test runs: logs and screenshots (any folder named shots) are large and are made again by the tests
+.ghost-test/
+tools/e2e/node_modules/
+tools/e2e/.ghost-test/
+shots/
+
+# logs
+*.log

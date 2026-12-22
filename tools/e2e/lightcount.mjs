@@ -1,0 +1,10 @@
+import { launch } from './lib.mjs';
+const T = await launch(); const p = T.page;
+await T.go('http://localhost:5173/?debug&scene=5'); await p.locator('#btnStart').click(); await T.sleep(7000);
+const step = async (label, fn) => { const r = await p.evaluate(async (src) => { const R = G.renderer.gl; const n0 = R.info.programs.length; eval(src); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); const t0 = performance.now(); await new Promise((r) => requestAnimationFrame(r)); return [n0, R.info.programs.length, (performance.now() - t0).toFixed(0)]; }, fn); console.log(label, 'programs', r[0], '->', r[1]); };
+await step('baseline', '0');
+await step('ground area visible', `G.world.ensure("ground").group.visible = true`);
+await step('ground hidden again', "G.world.areas.ground.group.visible = false");
+await step('echo visible', "G.echo.group.visible = true");
+await step('echo hidden', "G.echo.group.visible = false");
+await T.browser.close();
