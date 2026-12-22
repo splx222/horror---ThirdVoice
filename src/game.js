@@ -9,6 +9,7 @@ import { World } from './world/world.js';
 import { Rain, Dust } from './world/effects.js';
 import { UI } from './ui/ui.js';
 import { tickClocks } from './world/props.js';
+import { tickFigures } from './world/figures.js';
 
 export const CANCEL = Symbol('cancel');
 const SAVE_KEY = 'tv_save_v1';
@@ -84,7 +85,7 @@ export class Game {
   }
 
   // ---------------- speech / subtitles ----------------
-  // say(id, {pos, fx, who, wait=true, after=0, inhuman})
+  // say(id, {pos, fx, who, wait=true, after=0, inhuman, mouth (a figure's rig: its lips move)})
   async say(id, o = {}) {
     const line = VOICE.get(id); if (!line) { console.warn('no line', id); return; }
     if (this.itemsSys && this.itemsSys.extraPlaying) this.itemsSys.stopExtra(); // the story never talks over an optional tape
@@ -92,6 +93,7 @@ export class Game {
     const r = await this.audio.voice(id, { pos: o.pos, fx: o.fx, vol: o.vol, inhuman: o.inhuman, rate: o.rate, reverb: o.reverb, bed: o.bed, nobed: o.nobed, lp: o.lp, pan: o.pan, ref: o.ref, occlude: o.occlude });
     if (tk !== this.token) throw CANCEL;
     this.ui.subtitle(line.text, o.who ?? line.who, (r.duration + 0.5) * (o.subScale ?? 1));
+    if (o.mouth) o.mouth.speak(r.done);
     if (o.wait === false) return r;
     await r.done; if (tk !== this.token) throw CANCEL;
     if (o.after) await this.wait(o.after);
@@ -143,7 +145,7 @@ export class Game {
     { const rp = this.renderer.params; if (rp.flash > 0) rp.flash = Math.max(0, rp.flash - dt * 1.4); }
     const outdoor = this.world.rainTarget || 0; this.rain.update(dt, P.camera, outdoor);
     this.dust.update(dt, P.camera, this.flashlight.on && this.flashlight.spot.intensity > 4);
-    this.tickers && this.tickers.forEach((f) => f(dt));
+    this.tickers && this.tickers.forEach((f) => f(dt)); tickFigures(dt);
     if (inp.pressed('KeyF')) this.flashlight.toggle();
     if (inp.pressed('Tab')) this.reviewItems && this.reviewItems();
   }

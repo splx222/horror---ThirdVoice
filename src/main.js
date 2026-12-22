@@ -49,7 +49,7 @@ function prewarm(n) {
   runSeed.v = G.state.cseed || (G.state.cseed = 1 + Math.floor(Math.random() * 1e6)); // drawer and locker contents (world/clutter.js)
   const names = ['ground', n <= 7 && 'admin', n <= 11 && 'medical', 'archive', 'child', 'hall'].filter(Boolean);
   setTimeout(() => { if (G.audio.warmReverbs) G.audio.warmReverbs().catch((e) => console.warn(e)); }, 150);
-  setTimeout(() => G.world.prewarm(names).then(() => G.world.prewarmEcho()).then(() => G.world.prewarmMaterials()).then(() => { G.prewarmed = true; return G.audio.warmSynth && G.audio.warmSynth(); }).then(() => { G.synthWarm = true; }).catch((e) => console.warn(e)), 300);
+  setTimeout(() => G.world.prewarm(names).then(() => G.world.prewarmFigures()).then(() => G.world.prewarmMaterials()).then(() => { G.prewarmed = true; return G.audio.warmSynth && G.audio.warmSynth(); }).then(() => { G.synthWarm = true; }).catch((e) => console.warn(e)), 300);
 }
 async function begin(mode) {
   G.input.lock(); // inside the click: Chrome allows the mouse lock only within ~5 s of a click, and decoding the sounds below can take longer
@@ -58,7 +58,9 @@ async function begin(mode) {
   // real recordings dropped into public/assets/audio/sfx replace synthesized sounds: let them decode before the first loops start
   await Promise.race([G.audio.samplesReady, new Promise((r) => setTimeout(r, 6000))]);
   G.ui.showMenu(false); if (!G.input.locked) G.input.lock();
-  if (mode === 'continue' && G.loadSave()) { const n = G.state.scene; G.started = true; S.prep(n); S.go(Math.max(1, n)); prewarm(n); return; }
+  if (mode === 'continue' && G.loadSave()) { const n = G.state.scene; G.started = true; S.prep(n);
+    if (n > 17) G.ui.fadeInstant(0); else if (n > 1) G.ui.fade(0, 1.4); // the page starts black; only the opening lifts that by itself
+    S.go(Math.max(1, n)); prewarm(n); return; }
   G.newGame(); G.started = true; G.rollVariants();
   const n = q.has('scene') ? +q.get('scene') : 0;
   if (q.has('seed')) { /* reserved */ }

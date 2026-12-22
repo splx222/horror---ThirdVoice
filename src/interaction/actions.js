@@ -1,6 +1,7 @@
 // Seamless "mini-cutscene" interactions: when the player uses something, the camera turns to it, Daniel steps closer (or leans, when seated),
 // his hand reaches the exact spot (procedural arm IK in Hands), the action plays, and the hand returns — no fades, no UI. Wrapped around every
 // interactable's onUse in Area.interact().
+import { TOUCH } from '../engine/hands.js';
 import * as THREE from 'three';
 import { CANCEL } from '../game.js';
 
@@ -8,7 +9,7 @@ const V = THREE.Vector3;
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const _a = new V(), _t = new V(), _b = new V(), _c = new V();
 const LEAN_D = 0.6; // eye-to-hand distance the body leans in to during an interaction
-const REACH = 0.62; // shoulder to fingertip with the elbow still a little bent (engine/hands.js: upper arm 0.29, forearm 0.31, hand 0.1)
+const REACH = 0.64; // shoulder to fingertip with the elbow still a little bent (engine/hands.js: upper arm 0.29, forearm 0.31, hand 0.12)
 
 export class Actions {
   constructor(G) { this.G = G; this.busy = false; G.act = this; }
@@ -17,7 +18,7 @@ export class Actions {
     if (it.anchor) return it.anchor;
     const o = (it.hit && it.hit[0]) || it.obj; return () => o.getWorldPosition(new V());
   }
-  tip(side = 'R') { const h = this.G.hands.arms[side].userData.hand; return h.localToWorld(new V(0, -0.005, -0.1)); }
+  tip(side = 'R') { const h = this.G.hands.arms[side].userData.hand; return h.localToWorld(new V(...TOUCH)); }
 
   // run `fn` (the interactable's original onUse) inside the reach animation
   async run(it, fn) {
@@ -51,7 +52,7 @@ export class Actions {
     P.actCrouch = !seated && a0.y < P.pos.y + 0.5;
     if (!seated) { if (this.leanOff) this.leanOff(); this.leanOff = G.addTicker(() => this.leanTo(anchor())); }
     await new Promise((res) => {
-      let t = 0, still = 0, short = 0; const tk = G.token;
+      let t = 0, still = 0, short = 0, touch = 0; const tk = G.token;
       const off = G.addTicker((dt) => {
         if (tk !== G.token) { off(); res(); return; }
         t += dt; const a = anchor(); _a.set(a.x - P.pos.x, 0, a.z - P.pos.z); const hd = _a.length();
@@ -72,8 +73,8 @@ export class Actions {
         // the fingers must be on it before the door, drawer or lever moves: still short (a body blocked by a bed, a door frame), so a
         // half step closer; gives up after 0.9 s (something that really is out of reach) or 3.2 s in all
         let onIt = true;
-        if (!seated && H.reach.w >= 0.98) { const gap = this.tip(H.reach.side).distanceTo(a); if (gap > 0.07) { onIt = false; short += dt; stop = Math.max(0.3, stop - dt * 0.7); } }
-        if ((arrived && H.reach.w >= 0.98 && (onIt || short > 0.9)) || (!seated && short > 0.9 && H.reach.w >= 0.98) || t > 3.2) { off(); res(); }
+        if (!seated && H.reach.w >= 0.98) { const gap = this.tip(H.reach.side).distanceTo(a); if (gap > 0.07) { onIt = false; short += dt; stop = Math.max(0.3, stop - dt * 0.7); touch = 0; } else touch += dt; } // touch: the hand lies on it, even if a desk keeps the body from coming closer
+        if (touch > 0.1 || (arrived && H.reach.w >= 0.98 && (onIt || short > 0.9)) || (!seated && short > 0.9 && H.reach.w >= 0.98) || t > 3.2) { off(); res(); }
       });
     });
     P.auto = { vx: 0, vz: 0 };

@@ -124,8 +124,10 @@ export class Player {
     const cam = this.camera;
     cam.position.set(ex + cosY * ox, ey + oy, ez - sinY * ox);
     cam.rotation.set(this.pitch + Math.sin(tm * 41) * 0.0015 * trem * 3 + (Math.random() - 0.5) * 0.012 * sh, this.yaw, this.roll + this.headTilt + (-wx * 0.012) + Math.sin(tm * 29) * 0.002 * trem * 3 + (Math.random() - 0.5) * 0.01 * sh);
-    const fovT = this.fovBase + (this.running && this.moving ? 4 : 0);
-    this.fov += (fovT - this.fov) * (1 - Math.exp(-dt * 6)); if (Math.abs(cam.fov - this.fov) > 0.01) { cam.fov = this.fov; cam.updateProjectionMatrix(); }
+    // focus: the view slowly closes in on something that matters (a face, the figure at the end of the corridor); null lets go
+    const fovT = this.focus ? this.focus : this.fovBase + (this.running && this.moving ? 4 : 0);
+    this._fovRate = (this._fovRate ?? 6) + ((this.focus ? 0.8 : this.fov < this.fovBase - 1.5 ? 2.2 : 6) - (this._fovRate ?? 6)) * (1 - Math.exp(-dt * 4));
+    this.fov += (fovT - this.fov) * (1 - Math.exp(-dt * this._fovRate)); if (Math.abs(cam.fov - this.fov) > 0.01) { cam.fov = this.fov; cam.updateProjectionMatrix(); }
     // tremor decays toward G.fear
     this.tremor += ((G.fear ?? 0) - this.tremor) * (1 - Math.exp(-dt * 1.5));
   }

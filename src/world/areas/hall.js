@@ -8,6 +8,7 @@
 //   A1..A5  route A and B1..B5 route B: two winding service corridors from the hall to the control room (the chase),
 //           each with two heavy doors; one of them collapses (random per playthrough).
 //   KC      the control room with the final panel; EX the emergency exit stair behind it.
+import { makeFigure } from '../figures.js';
 import * as THREE from 'three';
 import { Area } from '../area.js';
 import { Layout } from '../layout.js';
@@ -98,7 +99,7 @@ export function* buildHall(G, world) {
   fix('EX', -259.5, -96, { i: 1.6, range: 6, color: 0x80ff90, glow: 0xa0ffb0, f: 'slow' });
 
   // ---------------- the observation glass, its cracks ----------------
-  { const gm = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.9, 10), new THREE.MeshLambertMaterial({ color: 0xc8e0dc, transparent: true, opacity: 0.14, depthWrite: false })); gm.position.set(-282, 2.35, -39); gm.renderOrder = 3; a.group.add(gm); a.props.glass = gm; a.props.glassCol = a.addCol(-282.1, 0.9, -44, -281.9, 3.8, -34, { occ: 0.4, view: false, tag: 'glass' });
+  { const gm = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.9, 10), new THREE.MeshBasicMaterial({ map: glassTex(), color: 0xb0c8c4, transparent: true, opacity: 0.5, depthWrite: false })); gm.position.set(-282, 2.35, -39); gm.renderOrder = 3; a.group.add(gm); a.props.glass = gm; a.props.glassCol = a.addCol(-282.1, 0.9, -44, -281.9, 3.8, -34, { occ: 0.4, view: false, tag: 'glass' });
     for (const [y, h] of [[0.9 - 0.02, 0.04], [3.8 + 0.02, 0.04]]) a.box(-282, y, -39, L.T + 0.06, h, 10.1, ['metalDark', 0x5a6058], { cast: false, jit: false });
     for (const z of [-44.025, -33.975]) a.box(-282, 2.35, z, L.T + 0.06, 2.9, 0.05, ['metalDark', 0x5a6058], { cast: false, jit: false });
     const cv = document.createElement('canvas'); cv.width = 256; cv.height = 76; cv.getContext('2d', { willReadFrequently: true }); const ct = new THREE.CanvasTexture(cv); ct.magFilter = THREE.NearestFilter; ct.colorSpace = THREE.SRGBColorSpace;
@@ -219,7 +220,10 @@ function rubblePile(w, d, seed = 1, n = 10) { // broken concrete lying on the fl
   for (let i = 0; i < n; i++) { const sx = 0.35 + r() * 0.6, sy = 0.25 + r() * 0.45, sz = 0.35 + r() * 0.5, lay = i < n * 0.6 ? 0 : 1; const b = new THREE.Mesh(boxGeo(sx, sy, sz, 1.4), mat('concrete', { color: 0x9a9a92 })); b.position.set((r() - 0.5) * (w - sx), lay ? 0.3 + sy / 2 : sy / 2 + 0.002, (r() - 0.5) * (d - sz)); b.rotation.set(lay ? (r() - 0.5) * 0.5 : 0, r() * 3, lay ? (r() - 0.5) * 0.5 : 0); b.castShadow = true; b.receiveShadow = true; g.add(b); }
   return g;
 }
-function figure(a, x, z, ry, cloth, scale = 1, pants = 0x3a3a3c) { const f = P.humanoid({ cloth, pants, scale }); f.position.set(x, 0, z); f.rotation.y = ry; f.visible = false; P.poseFigure(f, 'stand'); a.add(f); return f; }
+// the pane: nearly clear, with a few slanting reflections (unlit, so a lamp close to it never washes out the view)
+function glassTex() { const c = document.createElement('canvas'); c.width = 256; c.height = 76; const g = c.getContext('2d'); g.fillStyle = 'rgba(255,255,255,0.05)'; g.fillRect(0, 0, 256, 76); for (const [x, w, a] of [[30, 16, 0.07], [54, 5, 0.09], [150, 24, 0.05], [186, 6, 0.08], [226, 12, 0.05]]) { g.fillStyle = `rgba(255,255,255,${a})`; g.beginPath(); g.moveTo(x, 0); g.lineTo(x + w, 0); g.lineTo(x + w - 34, 76); g.lineTo(x - 34, 76); g.fill(); } const t = new THREE.CanvasTexture(c); t.magFilter = THREE.NearestFilter; t.colorSpace = THREE.SRGBColorSpace; return t; }
+// people who stand quite still (they never breathe or blink; Scene 14 turns them toward the player while nobody looks)
+function figure(a, id, x, z, ry) { const f = makeFigure(id, { still: true }); f.position.set(x, 0, z); f.rotation.y = ry; f.visible = false; a.add(f); return f; }
 
 // ======================= the corridor =======================
 function fCorridor(G, a, K, L) {
@@ -248,19 +252,19 @@ function fHome(G, a, K, L) {
   K.against('R1', 's', -235.2, F.armchair(0x5a6a48)); K.solid(floorLamp(), -239.4, -31.6, 0, 0.2);
   K.wall('R1', 's', -237.6, 1.6, F.framedPicture(0.6, 0.45, 1)); K.wall('R1', 'e', -32.2, 1.7, F.framedPicture(0.45, 0.36, 0));
   { const rug = new THREE.Mesh(boxGeo(2.2, 0.01, 1.6, 1), mat('carpet', { color: 0x8a5a48 })); rug.position.set(-236.4, 0.006, -34.3); rug.receiveShadow = true; K.fx.add(rug); }
-  a.props.figures.R1 = [figure(a, -237.8, -32.6, 2.6, 0xd8d8d0), figure(a, -234.6, -36.0, -0.5, 0x4a6a78)];
+  a.props.figures.R1 = [figure(a, 'scientist', -237.8, -32.6, 2.6), figure(a, 'guard', -234.6, -36.0, -0.5)];
   // R2 the kitchen: worktop and sink along the north wall, the fridge, a table laid for two; one of them by the sink
   K.against('R2', 'n', -248.6, kitchenRun(3.0)); K.against('R2', 'n', -245.2, fridge()); K.against('R2', 'w', -52.6, F.metalCabinet(0.8, 1.9, 0.45, 0xd8d0c0));
   { const t = P.table(1.2, 0.8, 0.76, ['wood', 0xb89870]); K.solid(t, -247.3, -52.6, 0, 0.2); for (const [dx, ry] of [[-0.85, PI / 2], [0.85, -PI / 2]]) K.solid(P.chair({}), -247.3 + dx, -52.6, ry, 0.2);
     for (const dx of [-0.3, 0.3]) { const pl = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.09, 0.015, 10), flat(0xe8e4d8)); P.restOn(K.fx, pl, -247.3 + dx, t.userData.top, -52.6, 0); } }
   K.wall('R2', 'e', -53.0, 2.0, P.wallClock('23:47'));
-  a.props.figures.R2 = [figure(a, -249.4, -54.9, PI, 0x6a5a40)];
+  a.props.figures.R2 = [figure(a, 'director', -249.4, -54.9, PI)];
   // R3 the playroom: low shelves of toys, a small table and two small chairs; a child stands in the corner
   K.against('R3', 'e', -43.6, P.shelf(1.2, 1.0, 0.35, 2, { kind: 'empty', mat: ['wood', 0xc89868] }));
   for (const [k, x, z, ry] of [['blocks', -249.0, -42.0, 0.4], ['bear', -248.2, -43.4, 1.1], ['train', -250.0, -43.0, 0.2]]) K.on(P.toy(k), x, 0, z, ry);
   { const t = P.table(0.8, 0.6, 0.5, ['wood', 0xd8b070]); K.solid(t, -248.6, -40.8, 0.1, 0.2); K.on(P.toy('blocks'), -248.6, t.userData.top, -40.8, 0.7); for (const dz of [-0.55, 0.55]) { const c = P.chair({}); c.scale.setScalar(0.65); K.solid(c, -248.6, -40.8 + dz, dz > 0 ? PI : 0, 0.2); } }
   K.wall('R3', 'n', -248.7, 1.6, F.framedPicture(0.5, 0.38, 2));
-  a.props.figures.R3 = [figure(a, -251.2, -45.0, 0.6, 0xb83828, 0.7)];
+  a.props.figures.R3 = [figure(a, 'little-daniel', -251.2, -45.0, 0.6)];
 }
 // ======================= the observation gallery =======================
 function fGallery(G, a, K, L) {

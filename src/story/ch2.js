@@ -1,16 +1,17 @@
 // Chapter II — The Record: administrative wing (5), the phone with name moment N1 (6), the world starts to change.
 import * as THREE from 'three';
 import { V } from './story.js';
+import { CANCEL } from '../game.js';
 import { ADMIN_MOOD } from '../world/areas/admin.js';
 import { addPhone } from '../interaction/devices.js';
-import { meshesIn, surfaceBelow, floorFree } from '../world/surfaces.js';
+import { meshesIn, trisIn, surfaceBelow, floorFree } from '../world/surfaces.js';
 
 export function register(S) {
   // ======================= 5. administrative wing =======================
   S.register(5, async (G) => {
     const a = G.world.ensure('admin'); G.world.show('admin'); S.prep(5); S.equip(); G.ui.setHudVisible(true); G.hands.setVisible(true);
     G.world.zoneLock = null; G.world.setMood(ADMIN_MOOD); G.setFear(0.25); G.player.moveLocked = G.player.lookLocked = false;
-    if (!G.fired('arrivedAdmin')) G.player.teleport(...Object.values(a.spawns.corridor).slice(0, 3), a.spawns.corridor.yaw);
+    if (S.unplaced || !G.fired('arrivedAdmin')) G.player.teleport(...Object.values(a.spawns.corridor).slice(0, 3), a.spawns.corridor.yaw);
     G.world.refresh(); S.startWeather();
     // hint: a lamp flickers and a faint sound comes from the next place to search
     const heard = (k) => G.state.tapes[k], all3 = () => heard('LOG1') && heard('LOG2') && heard('LOG3');
@@ -29,6 +30,7 @@ export function register(S) {
   // ======================= 6. the phone =======================
   S.register(6, async (G) => {
     const a = G.world.ensure('admin'); G.world.show('admin'); S.prep(6); S.equip(); G.ui.setHudVisible(true);
+    if (S.unplaced) { G.world.zoneLock = null; G.world.setMood(ADMIN_MOOD); const sp = a.spawns.corridor; G.player.teleport(sp.x, sp.y, sp.z, sp.yaw); G.world.refresh(); S.startWeather(); }
     let answered = false, lampDone = false;
     // ---------- the blackout: every lamp and the flashlight die for four seconds; when the light comes back, Daniel is
     // facing the nearest clear patch of floor and a telephone stands there at his feet, ringing ----------
@@ -42,7 +44,7 @@ export function register(S) {
     };
     G.onPhoneAnswer = async () => {
       answered = true; const P = G.player; G.lockControls(true);
-      G.hands.pose('R', 'ear'); await G.wait(0.5);
+      await G.wait(0.5); // the left hand holds the receiver to the ear (devices.js addPhone)
       const bedS = G.audio.play('static', { loop: true, vol: 0.06, bus: 'voice', reverb: 0 });
       G.audio.play('breathLow', { vol: 0.3, reverb: 0, rate: 0.9 }); await G.wait(1.4);
       await G.say('PH_01', { fx: 'phone', pan: -0.25 });
@@ -94,16 +96,21 @@ function interBlocked(G, e, p) {
   if (!ms.length) return false; const d = p.clone().sub(e), L = d.length(); W.raycaster.set(e, d.normalize()); W.raycaster.far = Math.max(0.01, L - 0.08);
   const hit = W.raycaster.intersectObjects(ms, false).length > 0; W.raycaster.far = Infinity; return hit;
 }
-// a clear patch of floor next to the player (no furniture, nothing lying there, in view): world position + floor height
-function clearFloorNear(G, a) {
+// a clear patch of floor next to the player (no furniture, nothing lying there, in view): world position + floor height.
+// The search is spread over frames (a few ms each), so the picture and the sound never stall
+async function clearFloorNear(G, a) {
   const P = G.player, W = G.world, e = P.camera.position, fy = G.world.groundAt(P.pos.x, P.pos.z, P.pos.y + 0.3) ?? P.pos.y;
   const meshes = meshesIn(a.group, { x0: P.pos.x - 1.6, x1: P.pos.x + 1.6, z0: P.pos.z - 1.6, z1: P.pos.z + 1.6 }, fy - 0.2, fy + 1.2);
-  const f = P.flatForward, best = [];
+  const f = P.flatForward.clone(), best = []; let t0 = performance.now();
+  const gen = trisIn(meshes, [{ x0: P.pos.x - 1.5, x1: P.pos.x + 1.5, z0: P.pos.z - 1.5, z1: P.pos.z + 1.5, y0: fy - 0.12, y1: fy + 0.92 }]); let step;
+  while (!(step = gen.next()).done) if (performance.now() - t0 > 3) { await G.wait(0); t0 = performance.now(); }
+  const tris = step.value[0];
   for (const d of [0.85, 0.7, 1.0, 1.2]) for (let i = 0; i < 24; i++) {
+    if (performance.now() - t0 > 4) { await G.wait(0); t0 = performance.now(); }
     const ang = (i / 24) * Math.PI * 2, c = Math.cos(ang), s = Math.sin(ang), x = P.pos.x + (f.x * c - f.z * s) * d, z = P.pos.z + (f.x * s + f.z * c) * d;
     if (!floorFree(W, x, z, fy, 0.24)) continue;
     let ok = true; for (const [dx, dz] of [[0, 0], [0.17, 0], [-0.17, 0], [0, 0.17], [0, -0.17], [0.12, 0.12], [-0.12, -0.12], [0.12, -0.12], [-0.12, 0.12]]) {
-      const h = surfaceBelow(meshes, x + dx, fy + 0.9, z + dz, fy - 0.1); if (!h || Math.abs(h.y - fy) > 0.012 || h.up < 0.95) { ok = false; break; } }
+      const h = surfaceBelow(tris, x + dx, fy + 0.9, z + dz, fy - 0.1); if (!h || Math.abs(h.y - fy) > 0.012 || h.up < 0.95) { ok = false; break; } }
     if (!ok || W.rayBlocked(e, new THREE.Vector3(x, fy + 0.15, z)) || interBlocked(G, e, new THREE.Vector3(x, fy + 0.1, z))) continue;
     best.push({ x, z, y: fy, cost: Math.min(ang, Math.PI * 2 - ang) + Math.abs(d - 0.85) * 0.8 });
   }
@@ -116,9 +123,10 @@ async function blackout(G, a) {
   G.flashlight.forceOff = true; G.setFear(0.6); P.shake = Math.max(P.shake || 0, 0.15);
   await G.ui.fade(1, 0.22); // nothing to see at all: not the lamps, not the flashlight
   G.audio.play('breathScared_0', { vol: 0.45 });
+  const search = clearFloorNear(G, a).catch((e) => { if (e !== CANCEL) console.error(e); return null; });
   await G.wait(1.5);
   // while it is dark: the phone appears on the nearest clear floor, and Daniel turns toward it
-  const spot = clearFloorNear(G, a) || (() => { const f = P.flatForward; return { x: P.pos.x + f.x * 0.7, z: P.pos.z + f.z * 0.7, y: P.pos.y }; })();
+  const spot = (await search) || (() => { const f = P.flatForward; return { x: P.pos.x + f.x * 0.7, z: P.pos.z + f.z * 0.7, y: P.pos.y }; })();
   const yawTo = Math.atan2(-(spot.x - P.pos.x), -(spot.z - P.pos.z));
   const ph = addPhone(a, { x: spot.x - a.origin.x, y: spot.y - a.origin.y, z: spot.z - a.origin.z, ry: yawTo + Math.PI, deadText: 'Провод оборван.', onAnswer: async (st) => { if (G.onPhoneAnswer) await G.onPhoneAnswer(st); } });
   ph.it.label = () => (ph.ringing ? 'Ответить на звонок' : 'Телефон'); a.props.floorPhone = ph; G.world.refresh && G.world.refresh();

@@ -1,5 +1,6 @@
 // World: area registry, collision, floors/ramps, light pool, zones (reverb / ambience / mood), occlusion + line of sight, interaction picking.
 import * as THREE from 'three';
+import { figuresReady, sampleFigures, dropFigure } from './figures.js';
 import { LightEvents } from './lightevents.js';
 import { texCacheRef, matCacheRef } from '../engine/textures.js';
 
@@ -172,12 +173,17 @@ export class World {
     const geo = new THREE.BoxGeometry(0.01, 0.01, 0.01), tmp = new THREE.Group(); for (const m of ms) tmp.add(new THREE.Mesh(geo, m));
     try { await this.compileFor(tmp); } catch (e) { console.warn(e); }
   }
-  // both Echo forms (and the figures' materials) compiled before they are ever seen
-  async prewarmEcho() {
-    const G = this.G, e = G.echo, gl = G.renderer.gl; if (!e || e.group.visible || e._warm) return; e._warm = true;
-    const cur = e.form; e.prewarmForms();
-    for (const f of ['final', 'first']) { e.setForm(f); e.group.visible = true; let pr = null; try { pr = this.compileFor(e.group); } catch (er) {} e.group.visible = false; if (pr) await pr.catch(() => {}); if (e.group.visible) break; this.upload(e.group); }
-    if (!e.group.visible) e.setForm(cur || 'first');
+  // every figure of the story (all materials, all faces, silhouettes, their shadows) compiled and uploaded before it is ever seen
+  async prewarmFigures() {
+    const G = this.G, frameF = () => new Promise((r) => requestAnimationFrame(() => r())); await figuresReady; const sp = G.flashlight.spot;
+    for (const f of sampleFigures()) {
+      const g = new THREE.Group(); g.add(f); g.visible = false; this.scene.add(g); f.position.copy(G.player.pos).y -= 6; f.userData.rig.update(0, true);
+      const texs = new Set(); f.traverse((o) => { if (o.isMesh) for (const k of ['map', 'normalMap']) if (o.material[k]) texs.add(o.material[k]); }); for (const t of texs) { if (!t._up) { t._up = 1; try { G.renderer.gl.initTexture(t); } catch (e) {} await frameF(); } }
+      try { const pr = this.compileFor(g); if (pr) await pr.catch(() => {}); } catch (e) { console.warn(e); }
+      // one mesh per frame; the flashlight's shadow pass is forced too (it is off now, and its shaders would compile at first sight)
+      for (const m of f.userData.rig.meshes) { for (const q of f.userData.rig.meshes) q.visible = q === m; const au = sp.shadow.needsUpdate; sp.shadow.needsUpdate = true; this.upload(g); sp.shadow.needsUpdate = au || sp.shadow.autoUpdate; await frameF(); }
+      dropFigure(f); this.scene.remove(g);
+    }
   }
   define(name, fn) { this.builders[name] = fn; }
   ensure(name) {

@@ -1,10 +1,9 @@
 // Chapter V — Mother: reality breaks down (14), the reconstruction chamber and name moment N3 (15), the truth (16), the last choice and the chase (17).
 import * as THREE from 'three';
 import { V } from './story.js';
-import * as P3 from '../world/props.js';
-import { makeElizabeth } from '../world/elizabeth.js';
+import { makeFigure } from '../world/figures.js';
 import { tween } from '../interaction/devices.js';
-import { runFeed, drawText, drawStatic } from '../world/feeds.js';
+import { runFeed, drawText, drawStatic, dropFilms } from '../world/feeds.js';
 import { HALL_MOOD, HALL_RED, HOME_MOOD } from '../world/areas/hall.js';
 import { Chase } from '../echo/chase.js';
 
@@ -17,7 +16,20 @@ function enterHall(G, h, key = 'hall') {
 const setZoneMood = (a, m) => { for (const z of a.zones) z.mood = m; };
 const getEliz = (G, h) => {
   if (h.props.eliz) return h.props.eliz;
-  const f = makeElizabeth(); f.position.set(-289, 0, -39); f.rotation.y = Math.PI / 2; f.visible = false; P3.poseFigure(f, 'stand'); P3.setFace(f, 'woman_cry'); h.add(f); h.props.eliz = f; return f;
+  const f = makeFigure('elizabeth', { face: 'cry' }); f.position.set(ELIZ_FAR, 0, -39); f.rotation.y = Math.PI / 2; f.visible = false; h.add(f); h.props.eliz = f; return f;
+};
+// where she waits (in front of the chamber) and where she stops: close enough to lay her palm on the glass (its face is at x −282.06)
+const ELIZ_FAR = -288, ELIZ_GLASS = -282.62;
+const EYES = V(0, 0.088, 0.1), MOUTH = V(0, 0.012, 0.11);
+// her eyes follow the player; so does her head while she still behaves like a mother (o.head 1), later only the eyes move
+const elizWatch = (G, S, h, el, o) => {
+  const r = el.userData.rig, hp = V(0, 0, 0), k = { y: 0, p: 0 }; const clampR = (v, m) => Math.max(-m, Math.min(m, v));
+  S.watch((dt) => {
+    if (!el.visible) return; const c = G.player.camera.position; r.worldOf('head', EYES, hp); const dx = c.x - hp.x, dz = c.z - hp.z; let y = Math.atan2(dx, dz) - el.rotation.y; y = Math.atan2(Math.sin(y), Math.cos(y)); const p = Math.atan2(hp.y - c.y, Math.hypot(dx, dz));
+    const hy = clampR(y, 0.75) * o.head, hpit = clampR(p, 0.3) * o.head, e = 1 - Math.exp(-dt * 2.6); k.y += (hy - k.y) * e; k.p += (hpit - k.p) * e; r.head.yaw = k.y; r.head.pitch = k.p;
+    r.eye.yaw = clampR(y - k.y, 0.5); r.eye.pitch = clampR(p - k.p, 0.25);
+    const lp = h.props.elizLamp.pos; lp.x = Math.min(-281.2, el.position.x + 1.5); lp.y = h.origin.y + 2.25; lp.z = -38.3; // the light of the glass on her face, wherever she stands
+  });
 };
 const makeCrack = (h, level) => {
   const c = h.props.crack; const g = c.cv.getContext('2d'); g.clearRect(0, 0, 256, 76); const rnd = (() => { let s = 12345; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); })();
@@ -30,6 +42,7 @@ const makeCrack = (h, level) => {
 export function register(S) {
   // ======================= 14. the collapse of reality =======================
   S.register(14, async (G) => {
+    dropFilms('gate', 'lift', 'chamber', 'home', 'director', 'cam'); // the tapes are behind him: free their pictures
     const arch = G.world.ensure('archive'), h = G.world.ensure('hall'), P = G.player;
     if (P.pos.x > -150) { G.world.show('archive'); const sp = arch.spawns.video; P.teleport(sp.x, sp.y, sp.z, sp.yaw); G.fire('arrivedArch'); }
     G.world.addVisible('archive'); G.world.addVisible('hall'); G.world.refresh(); S.prep(14); S.equip(); G.ui.setHudVisible(true); G.setFear(0.55); G.world.zoneLock = null;
@@ -65,44 +78,48 @@ export function register(S) {
   S.register(15, async (G) => {
     const h = G.world.ensure('hall'), P = G.player; enterHall(G, h, 'hall'); G.world.addVisible('hall'); S.prep(15); S.equip(); G.ui.setHudVisible(true); G.world.zoneLock = null;
     setZoneMood(h, HALL_MOOD); G.world.setMood(HALL_MOOD); G.setFear(0.45);
-    const el = getEliz(G, h); el.visible = true; el.position.set(-289, 0, -39); P3.setFace(el, 'woman_cry'); P3.poseFigure(el, 'stand');
-    const mouth = h.W(-284.3, 1.55, -39), eyePt = h.W(-284.3, 1.62, -39), spk = h.props.speakerPos; let crying = true, ended = false;
+    const el = getEliz(G, h); const er = el.userData.rig, ew = { head: 1 }; el.visible = true; el.position.set(ELIZ_FAR, 0, -39); er.pose('stand', 0); er.face({ cry: 0.85 }, 0); er.sob = 1; er.ripple = 0; er.armDown('R', 0.01); elizWatch(G, S, h, el, ew);
+    const mv = V(0, 0, 0), ev = V(0, 0, 0), mouth = () => er.worldOf('head', MOUTH, mv), eyes = () => er.worldOf('head', EYES, ev), spk = h.props.speakerPos; let crying = true, ended = false;
+    // the view closes in on her face while he looks at her from the glass
+    S.watch(() => { const c = P.pos; P.focus = !ended && c.x > -282 && c.x < -275 && S.looking(eyes(), { cos: 0.96, dist: 9, los: false }) ? 44 : null; });
     // walking into the open chamber leads to Ending C at once
-    S.watch(() => { if (ended) return; if (P.pos.x < -287 && P.pos.z > -52) { ended = true; G.state.pathC = true; G.story.go(32); } });
+    S.watch(() => { if (ended) return; if (P.pos.x < -287 && P.pos.z > -52) { ended = true; P.focus = null; G.state.pathC = true; G.story.go(32); } });
     h.props.recIt = h.props.recIt || null;
     // cry: sobs from her position while she cries
     let cryT = 1; G.addTicker((dt) => { if (!crying) return; cryT -= dt; if (cryT <= 0 && G.story.cur === 15) { cryT = 1.8 + Math.random() * 1.5; G.audio.play('breathLow', { pos: mouth, vol: 0.45, ref: 2, rate: 1.35, lp: 2200 }); } });
     // eye contact: hold the gaze on her eyes (the tape said so)
-    let eye = 0; S.watch((dt) => { if (!crying) return; if (S.looking(eyePt, { cos: 0.99, dist: 18, los: false })) eye += dt; else eye = Math.max(0, eye - dt * 0.5); });
-    await G.until(() => P.pos.x < -264 && S.looking(eyePt, { cos: 0.6, dist: 40, los: false }));
+    let eye = 0; S.watch((dt) => { if (!crying) return; if (S.looking(eyes(), { cos: 0.99, dist: 22, los: false })) eye += dt; else eye = Math.max(0, eye - dt * 0.5); });
+    await G.until(() => P.pos.x < -264 && S.looking(eyes(), { cos: 0.6, dist: 40, los: false }));
     G.setFear(0.5); await G.wait(1.0);
-    const say = (id, o = {}) => G.say(id, { pos: mouth, fx: 'glass', ref: 2, reverb: 0.4, who: 'Элизабет', ...o });
-    await say('IMIT_01', { after: 0.9 }); await say('IMIT_02', { after: 0.7 }); await say('IMIT_03', { after: 0.5 });
+    const say = (id, o = {}) => G.say(id, { mouth: er, pos: mouth, fx: 'glass', ref: 2, reverb: 0.4, who: 'Элизабет', ...o });
+    await say('IMIT_01', { after: 0.9 }); await say('IMIT_02', { after: 0.7 }); er.face({ cry: 0.45, smile: 0.5 }, 1.6); await say('IMIT_03', { after: 0.5 });
     // she walks to the glass and lays her palm on it
-    G.bg(async () => { const p = el.userData.parts; await tween(G, 2.6, (k) => { el.position.x = -289 + 4.7 * k; const s = Math.sin(k * 22); p.legL.hp.rotation.x = s * 0.5; p.legR.hp.rotation.x = -s * 0.5; }); p.legL.hp.rotation.x = p.legR.hp.rotation.x = 0; await tween(G, 0.9, (k) => { p.armR.sh.rotation.x = -1.5 * k; }); G.audio.play('click', { pos: mouth, vol: 0.4, ref: 2 }); });
+    const palm = h.W(-282.075, 1.36, -38.78);
+    G.bg(async () => { er.walk(true, 0.38); await tween(G, 4.6, (k) => { const x = ELIZ_FAR + (ELIZ_GLASS - ELIZ_FAR) * k; er.advance(x - el.position.x); if (k > 0.93) er.walk(false); el.position.x = x; }); er.walk(false); if (!crying) return; er.arm('R', palm, { dir: [0.06, 1, 0], palm: [0, 0, 1], flat: 1, sec: 1.0 }); await G.wait(0.95); G.audio.play('click', { pos: palm, vol: 0.4, ref: 2 }); });
     await say('IMIT_04', { after: 0.5 }); await say('IMIT_05', { after: 1.2 });
     // N3 — the woman behind the glass asks for his name
-    await G.say('N3_ASK', { pos: mouth, fx: 'glass', ref: 2, reverb: 0.4, who: 'Элизабет' });
+    er.face({ smile: 0.75, cry: 0.22 }, 2.0); er.sob = 0.35; await G.say('N3_ASK', { mouth: er, pos: mouth, fx: 'glass', ref: 2, reverb: 0.4, who: 'Элизабет' });
     const c = await G.ui.choice('Она ждёт ответа.', 'Даниэль.', 6);
     if (c === 'speak') { await G.say('N3_ANS', { vol: 0.8, fx: 'none', reverb: 0.1 }); G.state.names.N3 = 'spoke'; G.state.nameSpoken++; G.model.noise += 1; } else G.state.names.N3 = 'silent';
     G.save();
     // the default timing: a few seconds of silent crying; eye contact cuts it short
     let w = 0; await G.until(() => { w += G.dt; return eye >= 3 || w > 6; }); const early = eye >= 3; G.state.eyeContact = early;
     const sp = (id, o = {}) => G.say(id, { pos: spk, fx: 'speaker', ref: 3, reverb: 0.5, who: 'Голос из динамика', ...o });
-    const freeze = async () => { crying = false; P3.setFace(el, 'woman_still'); G.audio.play('click', { pos: mouth, vol: 0.5, ref: 2 }); G.audio.play('lampBuzz', { pos: mouth, vol: 0.2, ref: 2 }); const pp = el.userData.parts; await tween(G, 2.4, (k) => { pp.armR.sh.rotation.x = -1.5 * (1 - k); }); };
+    // the sobbing stops at once, the face goes still slowly, the arm sinks
+    const freeze = async () => { crying = false; er.sob = 0; er.breath = 0; ew.head = 0.25; er.face({ frozen: 1 }, 2.2); G.audio.play('click', { pos: mouth, vol: 0.5, ref: 2 }); G.audio.play('lampBuzz', { pos: mouth, vol: 0.2, ref: 2 }); await G.wait(0.9); er.armDown('R', 2.4); await G.wait(2.0); };
     if (early) { G.bg(freeze); await G.wait(0.8); G.setFear(0.7); }
     await sp('ELZS_01', { after: 0.9 }); await sp('ELZS_02', { after: 1.0 });
     if (!early) { await freeze(); G.setFear(0.75); await G.wait(1.0); }
     await sp('ELZS_03', { after: 0.7 }); await sp('ELZS_04', { after: 0.6 }); await sp('ELZS_05', { after: 0.7 }); await sp('ELZS_06', { after: 1.2 });
     // the Echo speaks from her mouth with many voices
-    for (const id of ['ECHO15_01', 'ECHO15_02', 'ECHO15_03', 'ECHO15_04', 'ECHO15_05']) { await G.say(id, { pos: mouth, fx: 'echo', inhuman: 0.1 + 0.08 * G.state.nameSpoken, ref: 2, reverb: 0.5, who: 'Эхо', after: 0.8 }); G.player.shake = Math.max(G.player.shake, 0.1); }
-    ended = true; G.story.go(16);
+    for (const id of ['ECHO15_01', 'ECHO15_02', 'ECHO15_03', 'ECHO15_04', 'ECHO15_05']) { er.ripple = Math.min(0.6, er.ripple + 0.12); await G.say(id, { mouth: er, pos: mouth, fx: 'echo', inhuman: 0.1 + 0.08 * G.state.nameSpoken, ref: 2, reverb: 0.5, who: 'Эхо', after: 0.8 }); G.player.shake = Math.max(G.player.shake, 0.1); }
+    ended = true; P.focus = null; G.story.go(16);
   });
 
   // ======================= 16. the truth =======================
   S.register(16, async (G) => {
     const h = G.world.ensure('hall'), P = G.player; enterHall(G, h, 'hall'); G.world.addVisible('hall'); S.prep(16); S.equip(); G.ui.setHudVisible(true); G.setFear(0.55);
-    const el = getEliz(G, h); el.visible = true; setZoneMood(h, HALL_MOOD);
+    const el = getEliz(G, h), er = el.userData.rig; el.visible = true; el.position.x = ELIZ_GLASS; er.walk(false); er.sob = 0; er.breath = 0; er.face({ frozen: 1 }, 1); er.armDown('R', 1); er.ripple = 0.4; elizWatch(G, S, h, el, { head: 0.6 }); setZoneMood(h, HALL_MOOD);
     let ended = false; S.watch(() => { if (ended) return; if (P.pos.x < -287 && P.pos.z > -52) { ended = true; G.state.pathC = true; G.story.go(32); } });
     // monitors list the stored subjects: 47 staff plus 09-D
     const mons = h.props.monitors; const lines = (off) => { const a = ['STORED SUBJECTS — 47 + 1', '']; for (let i = 0; i < 9; i++) a.push((SUBJECTS[(off + i) % SUBJECTS.length] || '').padEnd(14) + ' [STORED]'); a.push('09-D  WARD, DANIEL  [ACTIVE]'); return a; };
@@ -117,7 +134,7 @@ export function register(S) {
   // ======================= 17. the last choice =======================
   S.register(17, async (G) => {
     const h = G.world.ensure('hall'), P = G.player; enterHall(G, h, 'hall'); G.world.addVisible('hall'); S.prep(17); S.equip(); G.ui.setHudVisible(true);
-    const el = getEliz(G, h); el.visible = true; el.position.x = Math.max(el.position.x, -284.3); const chase = (G.chase ||= new Chase(G, h)); chase.halt(); G.held = G.held || null;
+    const el = getEliz(G, h), er = el.userData.rig; el.visible = true; el.position.x = ELIZ_GLASS; er.walk(false); er.sob = 0; er.breath = 0; er.face({ frozen: 1 }, 0.5); er.armDown('R', 0.5); elizWatch(G, S, h, el, { head: 1 }); const chase = (G.chase ||= new Chase(G, h)); chase.halt(); G.held = G.held || null;
     // random: one of the two routes has collapsed
     const blocked = (G.state.variants.chaseRoute || 0) % 2; for (const [i, r] of h.props.rubble.entries()) { r.g.visible = i === blocked; r.col.enabled = i === blocked; }
     const mouth = h.W(-284.3, 1.55, -39), pod = h.W(-288, 1, -39), ctrl = h.W(-281, 1.5, -96);
@@ -127,12 +144,12 @@ export function register(S) {
     G.say('PA_03', { pos: h.W(-272, 5, -39), fx: 'pa', wait: false, ref: 6, reverb: 0.5 });
     const siren = G.audio.play('siren', { loop: true, vol: 0.3, pos: h.W(-272, 5, -39), ref: 7 });
     const pulse = S.watch((dt) => { for (const [i, r] of h.props.rings.entries()) { const k = 1 + 0.05 * Math.sin(G.time * 5 + i); r.scale.set(k, 1, k); } });
-    for (let lv = 1; lv <= 3; lv++) { makeCrack(h, lv); G.audio.play('glassCrack', { pos: h.W(-282, 2.3, -39), vol: 0.5 + lv * 0.15, ref: 3 }); P.shake = Math.max(P.shake, 0.2 + lv * 0.1); G.renderer.params.pulse = 0.8; await G.wait(2.6 - lv * 0.3); }
+    for (let lv = 1; lv <= 3; lv++) { makeCrack(h, lv); er.ripple = lv; er.face(lv < 3 ? { frozen: 1 - lv * 0.3, scream: lv * 0.3 } : { scream: 1 }, 0.25); G.audio.play('glassCrack', { pos: h.W(-282, 2.3, -39), vol: 0.5 + lv * 0.15, ref: 3 }); P.shake = Math.max(P.shake, 0.2 + lv * 0.1); G.renderer.params.pulse = 0.8; await G.wait(2.6 - lv * 0.3); }
     // the glass shatters: the figure of Elizabeth comes apart and the Echo (final form) comes through
     G.audio.play('glassShatter', { pos: h.W(-282, 2.3, -39), vol: 1, ref: 4 }); G.renderer.params.flash = 0.8; P.shake = 0.8;
     h.props.glass.visible = false; h.props.glassCol.enabled = false; h.props.crack.mesh.visible = false; chase.shatter(); el.visible = false; if (G.world.refresh) G.world.refresh();
     G.audio.play('screamMany', { pos: pod, vol: 0.6, ref: 4 }); await G.wait(1.4);
-    chase.begin('WM'); G.say('ECHO17_01', { pos: G.echo.group, fx: 'echo', inhuman: 0.3, wait: false, ref: 3 });
+    chase.begin('WM'); G.say('ECHO17_01', { mouth: G.echo.rig, pos: G.echo.group, fx: 'echo', inhuman: 0.3, wait: false, ref: 3 });
     // controls: Q throws a picked-up object to make a noise; the tape recorder on the gallery table is a decoy
     S.watch(() => { if (G.input.pressed('KeyQ') && G.held && !G.examining) chase.throwHeld(); });
     if (!h.props.rcIt && h.props.rcMesh) { let on = false; h.props.rcIt = h.interact({ obj: h.props.rcMesh, radius: 0.9, hitbox: [0.4, 0.25, 0.3, 0, 0.05, 0], label: () => (on ? 'Магнитофон' : 'Включить магнитофон (отвлечь)'), can: () => !on, onUse: () => { on = true; G.hands.gesture('R', 'reach', 0.5); G.audio.play('tapePlay', { pos: h.props.rcPos, vol: 0.8, ref: 2 }); const m = G.audio.play('radioMusic', { loop: true, vol: 0.9, pos: h.props.rcPos, ref: 3 }); let n = 0; const stop = G.addTicker((dt) => { n += dt; if (n > 1) { n = 0; chase.hear(h.props.rcPos, 1); } }); setTimeout(() => { stop(); if (m) m.stop(0.5); on = false; }, 12000); } }); }
@@ -157,8 +174,8 @@ export function register(S) {
     await G.until(() => P.pos.z < -91 && P.pos.z > -103 && P.pos.x > -299 && P.pos.x < -263);
     arrived = true; chase.setPaused(true); const door = chase.nearestNode(P.pos.x, P.pos.z).k; const en = P.pos.x > -281 ? chase.node('CB') : chase.node('CA'); G.echo.place(en.x, h.origin.y, en.z + 1.5, 0); G.echo.faceTo(P.pos); G.echo.show(); G.setFear(0.95); G.player.shake = 0.3;
     if (siren) siren.fadeTo(0.12, 2); await G.wait(0.8);
-    if (locked) { G.fire('lockSaid'); G.say('ECHO_LOCK', { pos: G.echo.group, fx: 'none', ref: 3, reverb: 0.5, who: 'Эхо', wait: false }); await G.wait(3.5); }
-    G.say('ECHO17_04', { pos: G.echo.group, fx: 'echo', inhuman: 0.9, wait: false, ref: 3 });
+    if (locked) { G.fire('lockSaid'); G.say('ECHO_LOCK', { mouth: G.echo.rig, pos: G.echo.group, fx: 'none', ref: 3, reverb: 0.5, who: 'Эхо', wait: false }); await G.wait(3.5); }
+    G.say('ECHO17_04', { mouth: G.echo.rig, pos: G.echo.group, fx: 'echo', inhuman: 0.9, wait: false, ref: 3 });
     G.sub('Выберите на панели.', null, 4);
     await G.until(() => chosen);
   });

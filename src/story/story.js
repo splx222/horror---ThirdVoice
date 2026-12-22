@@ -29,6 +29,7 @@ export class Story {
   register(n, fn) { this.scenes[n] = fn; }
 
   async go(n) {
+    this.G.player.focus = null;
     const G = this.G; G.cancelScene(); this.stopHints(); this.cur = n; G.state.scene = n; G.save();
     G.ui.closeReading(); G.examining = false;
     const fn = this.scenes[n];
@@ -43,6 +44,8 @@ export class Story {
     for (const k of kit) { if (!G.has(k)) G.give(k); }
     if (kit.includes('flashlight') && !G.flashlight.has) G.flashlight.give();
   }
+  // the game was just started by “Continue”: nothing has put the player anywhere yet, so the scene has to (its triggers may already be saved as fired)
+  get unplaced() { return this.G.player.pos.lengthSq() < 0.01; }
   // power flags for jumps
   prep(n) {
     const G = this.G, s = G.state;

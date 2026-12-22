@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { V } from './story.js';
 import { placeItem } from '../world/areas/ground.js';
-import { drawCarFeed, drawStatic, drawBlank, runFeed, crtOn } from '../world/feeds.js';
+import { drawCarFeed, drawStatic, drawBlank, runFeed, crtOn, filmsReady, FILM_RES } from '../world/feeds.js';
 import { tween } from '../interaction/devices.js';
 import { CANCEL as CANCEL_ } from '../game.js';
 
@@ -57,7 +57,7 @@ export function register(S) {
     G.ui.setHudVisible(true); G.hands.setVisible(true);
     const car = a.props.car; car.setLights(true); car.wipersOn = true; car.rainOn = true; car.group.visible = true; car.setDome(0.9);
     const eye = new THREE.Vector3(-0.4, 1.16, 0.22);
-    G.player.teleport(-0.4, 0, 0.2, 0); G.player.setSeat({ pos: eye, yaw: 0, yawRange: 2.4, pitchRange: 0.85 }); G.player.seatInteract = true; G.player.fovBase = 74;
+    G.player.teleport(-0.4, 0, 0.2, 0); G.player.setSeat({ pos: eye, yaw: 0, yawRange: 2.4, pitchRange: 0.85, car: true }); G.player.seatInteract = true; G.player.fovBase = 74;
     G.hands.setVisible(true); G.hands.pose('R', 'wheel'); G.hands.pose('L', 'low'); G.hands.setAnchor('R', () => car.wheelPoint('R')); G.hands.setAnchor('L', () => car.wheelPoint('L')); G.state.items = {}; // start the car scene empty-handed
     G.world.zoneLock = a.zones.find((z) => z.name === 'car'); G.world.applyZone(G.world.zoneLock);
     G.audio.setReverb('car', 0.3);
@@ -102,7 +102,7 @@ export function register(S) {
   S.register(2, async (G) => {
     const a = G.world.ensure('ground'); G.world.show('ground'); S.startWeather(); S.prep(2); S.equip();
     G.ui.setHudVisible(true); G.world.zoneLock = null; G.player.setSeat(null); G.player.moveLocked = G.player.lookLocked = false; G.hands.setVisible(true);
-    if (!G.state.fired.gateIntro && !G._fromCar) G.player.teleport(-1.75, 0, 0.42, 0); G._fromCar = false; // straight from the car: already standing there
+    if (S.unplaced || (!G.state.fired.gateIntro && !G._fromCar)) G.player.teleport(-1.75, 0, 0.42, 0); G._fromCar = false; // straight from the car: already standing there
     G.setFear(0.2); const gate = a.props.gateObj; a.props.car.setLights(true);
     a.gate.it.enabled = true; a.gate.it.label = 'Открыть ворота';
     await G.until(() => a.gate.open);
@@ -128,29 +128,32 @@ export function register(S) {
   // ======================= 3. guard post =======================
   S.register(3, async (G) => {
     const a = G.world.ensure('ground'); G.world.show('ground'); S.startWeather(); S.prep(3);
+    if (S.unplaced) { G.player.setSeat(null); G.player.teleport(0, 0, -35.5, 0); G.world.zoneLock = null; G.world.refresh(); }
     G.ui.setHudVisible(true); G.hands.setVisible(true);
     S.hint(() => G.flashlight.on || G.state.power.guard, () => G.sub('F — включить фонарик', null, 3.5), 5, 60);
     const mons = a.props.monitors, lamps = a.props.lobbyLamps, breaker = a.props.breaker;
     const carPt = new THREE.Vector3(0, 1.1, -2.7), monP = a.W(-7.0, 1.0, -32.85);
-    let figure = true, figSeen = false, figGone = false;
+    let figure = true, figSeen = false, figGone = false; filmsReady('cam');
     const power = async () => {
       G.state.power.guard = true; G.save(); G.audio.play('powerUp', { vol: 0.8, pos: a.W(0, 2, -40), ref: 6 });
       G.player.shake = 0.25; await G.wait(0.5);
       lamps.forEach((l, i) => setTimeout(() => { l.setOn(true); G.audio.play('lampBuzz', { vol: 0.35, pos: l.pos, ref: 2 }); }, i * 280 + Math.random() * 120));
       G.audio.play('hum', { loop: true, vol: 0.28, pos: a.W(-7, 1.5, -34), ref: 3 }); G.audio.play('crtWhine', { loop: true, vol: 0.14, pos: a.W(-7, 1, -33), ref: 1.2 });
       runFeed(G, mons[0], (c) => drawStatic(c, 128, 96, 0.9)); runFeed(G, mons[2], (c) => drawStatic(c, 128, 96, 0.9));
-      runFeed(G, mons[1], (c, t) => (figure ? drawCarFeed(c, t, true) : drawCarFeed(c, t, false)));
+      runFeed(G, mons[1], (c, t) => drawCarFeed(c, t, figure), 14, FILM_RES);
       a.props.callLever.it.label = 'Вызвать лифт';
       G.sub('Питание поста охраны восстановлено.', null, 3);
     };
     G.onGuardPower = power;
-    if (G.state.power.guard) { /* debug jump: already powered */ lamps.forEach((l) => l.setOn(true)); runFeed(G, mons[0], (c) => drawStatic(c)); runFeed(G, mons[1], (c, t) => drawCarFeed(c, t, figure)); runFeed(G, mons[2], (c) => drawStatic(c)); }
+    if (G.state.power.guard) { /* debug jump: already powered */ lamps.forEach((l) => l.setOn(true)); runFeed(G, mons[0], (c) => drawStatic(c)); runFeed(G, mons[1], (c, t) => drawCarFeed(c, t, figure), 14, FILM_RES); runFeed(G, mons[2], (c) => drawStatic(c)); }
     else {
       lamps.forEach((l) => l.setOn(false)); a.fixtureOff && a.fixtureOff();
       S.hint(() => G.state.power.guard, () => { // diegetic: the lamp in the breaker room flickers
         const l = a.lamps.find((q) => q.pos.z < -48 && !q.on); if (l) { l.setOn(true); G.audio.play('lampBuzz', { vol: 0.5, pos: l.pos, ref: 3 }); setTimeout(() => l.setOn(false), 900); }
       }, 55, 38);
     }
+    // he leans in to the picture of his own car
+    S.watch(() => { G.player.focus = G.state.power.guard && S.looking(monP, { cos: 0.955, dist: 2.6, los: false }) ? 32 : null; });
     // gaze trick
     let tm = 0, tc = 0;
     S.watch((dt) => {
@@ -185,7 +188,7 @@ export function register(S) {
   S.register(4, async (G) => {
     const a = G.world.ensure('ground'); G.world.show('ground'); S.prep(4); S.equip(); G.ui.setHudVisible(true);
     const cabin = a.props.cabin; const P = G.player;
-    if (!G.fired('elevatorOpen')) { cabin.lamp.setOn(true); cabin.setDoors(1); P.teleport(13.6, 0, -39, Math.PI / 2); G.world.zoneLock = null; }
+    if (S.unplaced || !G.fired('elevatorOpen')) { cabin.lamp.setOn(true); cabin.setDoors(1); P.teleport(13.6, 0, -39, Math.PI / 2); G.world.zoneLock = null; }
     G.lockMove(false);
     const ad = G.world.ensure('admin'); const acab = ad.props.cabin; // already built and compiled in the background (prewarm)
     await cabin.doors(false, 2.2);

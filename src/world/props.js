@@ -286,63 +286,6 @@ export function toy(kind = 'blocks') {
 }
 export function lampDesk() { const g = new THREE.Group(); B(g, 0.14, 0.02, 0.14, 0, 0.01, 0, 'metalDark'); B(g, 0.02, 0.3, 0.02, 0, 0.17, 0, 'metalDark'); B(g, 0.14, 0.1, 0.14, 0, 0.34, 0, flat(0xd8c890)); return g; }
 
-// ---------------- people (low-poly humanoid with pivots) ----------------
-function faceTex(kind) {
-  const c = document.createElement('canvas'); c.width = 32; c.height = 32; const x = c.getContext('2d');
-  const skin = kind === 'echo' ? '#8a8a84' : kind === 'echo2' ? '#9a9a96' : kind.startsWith('woman') ? '#d4ae98' : '#c8a088'; x.fillStyle = skin; x.fillRect(0, 0, 32, 32);
-  if (kind === 'echo') { x.fillStyle = '#1a1a1a'; x.fillRect(8, 11, 4, 5); x.fillRect(20, 11, 4, 5); x.fillRect(12, 22, 8, 2); }
-  else if (kind === 'echo2') { x.fillStyle = '#0a0a0a'; x.fillRect(6, 10, 6, 8); x.fillRect(19, 9, 7, 10); x.fillRect(10, 21, 12, 6); x.fillStyle = '#aaa'; x.fillRect(8, 12, 2, 2); x.fillRect(22, 12, 2, 2); }
-  else if (kind === 'woman' || kind === 'woman_smile') { x.fillStyle = '#2a2018'; x.fillRect(8, 12, 4, 3); x.fillRect(20, 12, 4, 3); x.fillStyle = '#fff'; x.fillRect(9, 12, 1, 1); x.fillRect(21, 12, 1, 1); x.fillStyle = '#a04a40'; if (kind === 'woman_smile') { x.fillRect(11, 22, 10, 2); x.fillRect(10, 21, 1, 1); x.fillRect(21, 21, 1, 1); } else x.fillRect(12, 22, 8, 2); x.fillStyle = '#7a5a40'; x.fillRect(7, 9, 7, 1); x.fillRect(19, 9, 7, 1); }
-  else if (kind === 'woman_cry') { x.fillStyle = '#2a2018'; x.fillRect(8, 13, 4, 2); x.fillRect(20, 13, 4, 2); x.fillStyle = '#80b0d8'; x.fillRect(8, 15, 1, 8); x.fillRect(23, 15, 1, 8); x.fillStyle = '#a04a40'; x.fillRect(12, 23, 8, 3); x.fillStyle = '#7a5a40'; x.fillRect(7, 10, 7, 1); x.fillRect(19, 10, 7, 1); }
-  else if (kind === 'woman_still') { x.fillStyle = '#f4f4ee'; x.fillRect(7, 11, 6, 5); x.fillRect(19, 11, 6, 5); x.fillStyle = '#14100c'; x.fillRect(9, 12, 2, 3); x.fillRect(21, 12, 2, 3); x.fillStyle = '#a04a40'; x.fillRect(12, 22, 8, 1); x.fillStyle = '#7a5a40'; x.fillRect(7, 8, 7, 1); x.fillRect(19, 8, 7, 1); }
-  else { x.fillStyle = '#2a2a2a'; x.fillRect(9, 12, 3, 3); x.fillRect(20, 12, 3, 3); x.fillStyle = '#7a4a40'; x.fillRect(12, 22, 8, 2); x.fillStyle = skin; x.fillStyle = 'rgba(0,0,0,0.2)'; x.fillRect(15, 15, 2, 5); }
-  const t = new THREE.CanvasTexture(c); t.magFilter = THREE.NearestFilter; t.colorSpace = THREE.SRGBColorSpace; return t;
-}
-export function humanoid(o = {}) {
-  const kind = o.kind ?? 'man'; const g = new THREE.Group(); const S = o.scale ?? 1;
-  const cloth = o.cloth ?? 0x586058, pants = o.pants ?? 0x3a3a40, skin = o.skin ?? (kind.startsWith('echo') ? 0x8a8a84 : 0xc8a088), hair = o.hair ?? 0x2a2018;
-  const mc = flat(cloth), mp = flat(pants), ms = flat(skin), mh = flat(hair);
-  const L = o.armLen ?? 1; const parts = {};
-  const root = new THREE.Group(); g.add(root);
-  const hip = new THREE.Group(); hip.position.y = 0.95 * S; root.add(hip); parts.hip = hip;
-  const torso = new THREE.Group(); torso.position.y = 0.0; hip.add(torso); parts.torso = torso;
-  const tb = new THREE.Mesh(boxGeo(0.42 * S, 0.62 * S, 0.22 * S, 1), mc); tb.position.y = 0.34 * S; tb.castShadow = true; torso.add(tb);
-  const neck = new THREE.Mesh(boxGeo(0.1 * S, 0.1 * S, 0.1 * S, 1), ms); neck.position.y = 0.68 * S; torso.add(neck);
-  const head = new THREE.Group(); head.position.y = 0.76 * S; torso.add(head); parts.head = head;
-  const faceM = new THREE.MeshLambertMaterial({ map: faceTex(kind === 'echo' ? 'echo' : kind === 'echo2' ? 'echo2' : kind.startsWith('woman') ? kind : 'man') });
-  const hb = new THREE.Mesh(new THREE.BoxGeometry(0.2 * S, 0.24 * S, 0.22 * S), [ms, ms, ms, ms, faceM, ms]); hb.position.y = 0.11 * S; hb.castShadow = true; head.add(hb);
-  if (kind !== 'echo' && kind !== 'echo2') { const hr = new THREE.Mesh(boxGeo(0.22 * S, 0.1 * S, 0.24 * S, 1), mh); hr.position.set(0, 0.23 * S, -0.01 * S); head.add(hr); if (o.longHair) { const hr2 = new THREE.Mesh(boxGeo(0.22 * S, 0.3 * S, 0.08 * S, 1), mh); hr2.position.set(0, 0.1 * S, -0.1 * S); head.add(hr2); } }
-  const mkArm = (s) => {
-    const sh = new THREE.Group(); sh.position.set(s * 0.26 * S, 0.58 * S, 0); torso.add(sh);
-    const ua = new THREE.Mesh(boxGeo(0.1 * S, 0.3 * S * L, 0.1 * S, 1), mc); ua.position.y = -0.15 * S * L; ua.castShadow = true; sh.add(ua);
-    const el = new THREE.Group(); el.position.y = -0.3 * S * L; sh.add(el);
-    const fa = new THREE.Mesh(boxGeo(0.085 * S, 0.3 * S * L, 0.085 * S, 1), o.sleeveSkin ? ms : mc); fa.position.y = -0.15 * S * L; fa.castShadow = true; el.add(fa);
-    const hd = new THREE.Mesh(boxGeo(0.08 * S, 0.1 * S, 0.05 * S, 1), ms); hd.position.y = -0.34 * S * L; el.add(hd); return { sh, el };
-  };
-  parts.armL = mkArm(-1); parts.armR = mkArm(1);
-  const mkLeg = (s) => {
-    const hp = new THREE.Group(); hp.position.set(s * 0.1 * S, 0, 0); hip.add(hp);
-    const th = new THREE.Mesh(boxGeo(0.15 * S, 0.45 * S, 0.15 * S, 1), mp); th.position.y = -0.225 * S; th.castShadow = true; hp.add(th);
-    const kn = new THREE.Group(); kn.position.y = -0.45 * S; hp.add(kn);
-    const sn = new THREE.Mesh(boxGeo(0.12 * S, 0.45 * S, 0.12 * S, 1), mp); sn.position.y = -0.225 * S; sn.castShadow = true; kn.add(sn);
-    const ft = new THREE.Mesh(boxGeo(0.12 * S, 0.06 * S, 0.24 * S, 1), flat(0x1c1c1c)); ft.position.set(0, -0.47 * S, -0.04 * S); kn.add(ft); return { hp, kn };
-  };
-  parts.legL = mkLeg(-1); parts.legR = mkLeg(1);
-  g.userData.parts = parts; g.userData.S = S; g.userData.faceMat = faceM; return g;
-}
-export function poseFigure(g, pose = 'stand') {
-  const p = g.userData.parts;
-  const set = (o, x = 0, y = 0, z = 0) => o.rotation.set(x, y, z);
-  set(p.armL.sh); set(p.armR.sh); set(p.armL.el); set(p.armR.el); set(p.legL.hp); set(p.legR.hp); set(p.legL.kn); set(p.legR.kn); set(p.torso); set(p.head);
-  if (pose === 'wave') { set(p.armR.sh, 0, 0, -2.9); set(p.armR.el, 0, 0, 0.5); }
-  if (pose === 'tilt') { set(p.head, 0, 0, 0.55); set(p.torso, 0.05, 0, -0.08); set(p.armL.sh, 0, 0, 0.12); set(p.armR.sh, 0, 0, -0.12); }
-  if (pose === 'sit') { set(p.legL.hp, -1.5, 0, 0); set(p.legR.hp, -1.5, 0, 0); set(p.legL.kn, 1.5, 0, 0); set(p.legR.kn, 1.5, 0, 0); }
-  if (pose === 'reach') { set(p.armL.sh, -1.4, 0, 0.05); set(p.armR.sh, -1.4, 0, -0.05); }
-  if (pose === 'press') { set(p.armR.sh, -1.5, 0, -0.1); }
-}
-
-export function setFace(g, kind) { const m = g.userData.faceMat; if (!m) return; /* a model figure keeps its own face */ if (m.map) m.map.dispose(); m.map = faceTex(kind); m.needsUpdate = true; }
-
 // ---- object scares (audio/objscares.js): every piece of furniture of these kinds is tagged with what it can do ----
 export function tagScare(o, kind) { const root = o && o.isObject3D ? o : o && o.group; if (root) root.userData.scare = kind; return o; }
 export const cabinet = (...a) => tagScare(cabinet__raw(...a), 'cabinet');

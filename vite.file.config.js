@@ -4,7 +4,7 @@ import { defineConfig } from 'vite';
 import audioFiles from './tools/vite-audio-files.mjs';
 export default defineConfig({
   plugins: [audioFiles()],
-  assetsInclude: ['**/*.glb'], // Elizabeth's model is imported as a data URL (?inline)
+  assetsInclude: ['**/*.glb'], // the character models are imported as data URLs (?inline)
   publicDir: false,
   build: {
     target: 'es2020', outDir: 'standalone', emptyOutDir: true, chunkSizeWarningLimit: 4000, copyPublicDir: false,

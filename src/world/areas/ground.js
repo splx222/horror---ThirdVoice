@@ -95,7 +95,7 @@ export function* buildGround(G, world) {
   const wallM = ['concreteDark', 0xbbbbb0], TH = 0.4;
   a.wall(-14, -32, 14, -32, { h: 5.4, mat: wallM, t: TH, open: [{ at: 2.6, w: 1.3, h: 2.3 }, { at: -7, w: 5, h: 1.3, y: 1.0, frame: false }] });
   a.ceiling(-14, -48, 14, -32, 5.4, 'concreteDark'); a.box(0, 5.565, -40, 29, 0.3, 17, ['concrete', 0x777770], { cast: false }); // 1.5 cm above the ceiling plane (was coplanar: z-fighting)
-  a.wall(-14, -48, 14, -48, { h: 5.4, mat: wallM, t: TH, open: [{ at: 1, w: 1.0, h: 2.1 }] }); a.wall(-14, -48, -14, -32, { h: 5.4, mat: wallM, t: TH }); a.wall(14, -48, 14, -32, { h: 5.4, mat: wallM, t: TH });
+  a.wall(-14, -48, 14, -48, { h: 5.4, mat: wallM, t: TH, open: [{ at: 1, w: 1.0, h: 2.1 }] }); a.wall(-14, -48, -14, -32, { h: 5.4, mat: wallM, t: TH }); a.wall(14, -48, 14, -32, { h: 5.4, mat: wallM, t: TH, open: [{ at: -39, w: 3.4, h: 2.86, frame: false }] }); // the opening is the elevator cabin: this wall used to cut it in half
   a.box(2.6, 2.5, -31.75, 2.4, 0.3, 0.5, ['concrete', 0x888880], { texel: 1 }); // canopy
   a.props.entryDoor = new Door(a, { x: 2.6, z: -32, axis: 'x', hinge: -1, swing: -1, metal: true, w: 1.3, tint: 0x887766, open: 0.42 });
   const sign = P.signPlate(['STATION 09', 'UNAUTHORIZED ACCESS', 'PROHIBITED'], 3.0, 1.0, { bg: '#d2cdb0', fg: '#1a1a14', size: 34, pw: 384, border: '#331c18', stripes: '#7a1a14' });
@@ -153,6 +153,7 @@ export function* buildGround(G, world) {
   a.wall(12, -41, 18, -41, { h: 3.2, mat: 'concreteDark', t: 0.3 }); a.wall(12, -37, 18, -37, { h: 3.2, mat: 'concreteDark', t: 0.3 }); a.wall(18, -41, 18, -37, { h: 3.2, mat: 'concreteDark', t: 0.3 });
   a.ceiling(14, -41, 18, -37, 3.2, 'concreteDark'); // starts at the guard-room wall: x 12–14 is under the guard-room ceiling (was laid twice)
   a.floor(14, -41, 18, -37, { mat: 'concrete', surface: 'metal' }); a.floorZone(12, -41, 14, -37, { surface: 'metal' });
+  a.box(13.6, 0.0, -39, 3.0, 0.012, 3.0, ['metal', 0x8a8a80], { texel: 1.5, cast: false }); // steel plate over the lobby tiles, as in the cabin below
   const cabin = buildCabin(a, 13.6, -39, { flicker: 'slow' }); a.props.cabin = cabin; cabin.lamp.setOn(false);
   { // call station: a steel post bolted to the floor beside the elevator, the lever on top, a small plate
     const post = new THREE.Group(); post.position.set(11.72, 0, -36.62); a.add(post);
@@ -187,7 +188,7 @@ export function* buildGround(G, world) {
   dressGround(a, -12, -31, -3.4, -9.5, ['puddle', 'prints', 'blotch', 'debris', 'blotchL'], 16, { seed: 52, size: 2.4, y: -0.02 }); dressGround(a, 3.4, -31, 12, -9.5, ['puddle', 'prints', 'blotch', 'debris', 'blotchL'], 16, { seed: 53, size: 2.4, y: -0.02 });
   dressGround(a, -16, -8.5, 16, 6, ['puddle', 'blotch', 'debris', 'prints'], 10, { seed: 54, size: 2.6, y: -0.02 });
   wallDecals(a, { axis: 'x', fixed: -32, dir: 1, a0: -13.8, a1: 13.8 }, ['stainV', 'stainV', 'rustV', 'crack', 'mold', 'peel', 'blotch'], 22, { h: 5.4, inset: 0.215, size: 2.0, seed: 55, gaps: [{ at: 2.6, w: 2.4 }, { at: -7, w: 5.4 }] });
-  wallDecals(a, { axis: 'z', fixed: -14, dir: -1, a0: -47.8, a1: -32.2 }, ['stainV', 'rustV', 'crack', 'mold', 'blotch'], 6, { h: 5.4, inset: 0.215, size: 2.0, seed: 56 }); wallDecals(a, { axis: 'z', fixed: 14, dir: 1, a0: -47.8, a1: -32.2 }, ['stainV', 'rustV', 'crack', 'mold', 'blotch'], 6, { h: 5.4, inset: 0.215, size: 2.0, seed: 57 });
+  wallDecals(a, { axis: 'z', fixed: -14, dir: -1, a0: -47.8, a1: -32.2 }, ['stainV', 'rustV', 'crack', 'mold', 'blotch'], 6, { h: 5.4, inset: 0.215, size: 2.0, seed: 56 }); wallDecals(a, { axis: 'z', fixed: 14, dir: 1, a0: -47.8, a1: -32.2 }, ['stainV', 'rustV', 'crack', 'mold', 'blotch'], 6, { h: 5.4, inset: 0.215, size: 2.0, seed: 57, gaps: [{ at: -39, w: 5.4 }] });
   dressRoom(a, -13.7, -47.7, 13.7, -32.3, { style: 'tile', seed: 58, inset: 0.07, h: 3.2, density: 1.3, patches: 5, gaps: { s: [{ at: 2.6, w: 1.8 }, { at: -7, w: 5.4 }], n: [{ at: 1, w: 1.6 }] } });
   dressRoom(a, -3, -56, 5, -48, { style: 'concrete', seed: 59, h: 3.0, gaps: { s: [{ at: 1, w: 1.7 }] } });
   yield; furnishGround(G, a); yield;

@@ -1,7 +1,6 @@
 // The Echo's chase AI (Scene 17): perception (sight / hearing), path-finding on a hand-made node graph, door opening,
 // hiding-spot checks that learn from reuse, noise distractions, and the catch screamer that never resets progress.
 import * as THREE from 'three';
-import * as P3 from '../world/props.js';
 import { V } from '../story/story.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -9,7 +8,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export class Chase {
   constructor(G, hall) {
     this.G = G; this.a = hall; this.echo = G.echo; this.state = 'idle'; this.t = 0; this.pathNodes = []; this.pi = 0; this.target = null; this.lastSeen = null;
-    this.stepT = 0; this.walkPhase = 0; this.speed = 3.2; this.lineT = 6; this.lineN = 0; this.doorWait = 0; this.withdrawT = 0; this.checkT = 0; this.checking = null;
+    this.speed = 3.2; this.lineT = 6; this.lineN = 0; this.doorWait = 0; this.withdrawT = 0; this.checkT = 0; this.checking = null;
     this.catches = 0; this.crumbs = []; this.crumbT = 0; this.noiseEvents = []; this.shattered = false; this.paused = false; this.lostT = 0; this.sawT = 0; this.active = false; this.curNode = null;
     this.stop = G.addTicker((dt) => { if (this.active) this.update(dt); });
     G.onHide = (st, entered) => { if (entered) this.hideSince = this.t; };
@@ -35,7 +34,7 @@ export class Chase {
 
   // ---------- control ----------
   begin(node = 'WC') {
-    const n = this.node(node); this.echo.setForm('final'); this.echo.setPose('reach'); this.echo.place(n.x, this.a.origin.y, n.z, 0); this.echo.show(); this.echo.light.intensity = 1.5; this.echo.lookAt = true;
+    const n = this.node(node); this.echo.setForm('final'); this.echo.setPose('reach', 0); this.echo.place(n.x, this.a.origin.y, n.z, 0); this.echo.show(); this.echo.light.intensity = 1.5; this.echo.lookAt = true;
     this.active = true; this.state = 'hunt'; this.paused = false; this.curNode = node; const PP = this.playerPos(); this.lastSeen = { x: PP.x, z: PP.z }; this.sawT = 0; this.repath(); this.G.setFear(0.8);
   }
   halt() { this.active = false; this.state = 'idle'; }
@@ -77,15 +76,15 @@ export class Chase {
     return null;
   }
   animate(dt, moving, speed) {
-    const parts = this.echo.fig.userData.parts; if (moving) this.walkPhase += dt * speed * 3.2; const s = moving ? Math.sin(this.walkPhase) : 0;
-    parts.legL.hp.rotation.x = s * 0.7; parts.legR.hp.rotation.x = -s * 0.7; parts.legL.kn.rotation.x = Math.max(0, -s) * 0.6; parts.legR.kn.rotation.x = Math.max(0, s) * 0.6;
-    this.stepT -= dt; if (moving && this.stepT <= 0) { this.stepT = 0.62 / Math.max(0.7, speed / 3.2); const tile = this.pos.x > -282 && this.pos.z > -56; this.G.audio.step(tile ? 'tile' : 'concrete', { pos: this.echo.group, vol: 0.95, ref: 1.2, rate: 0.85 }); }
+    // long steps when it hunts, shorter ones when it searches; each footstep is heard when that foot lands
+    const r = this.echo.rig; r.walk(moving, clamp(0.3 + speed * 0.095, 0.4, 0.64)); r.onStep = this.stepSound ||= () => { if (!this.active) return; const tile = this.pos.x > -282 && this.pos.z > -56; this.G.audio.step(tile ? 'tile' : 'concrete', { pos: this.echo.group, vol: 0.95, ref: 1.2, rate: 0.85 }); };
+    if (moving) r.advance(speed * dt);
   }
   say() {
     const G = this.G, ids = ['ECHO17_01', 'ECHO17_02', 'ECHO17_03', 'ECHO17_04']; let id = ids[Math.min(ids.length - 1, this.lineN++ % 4 === 3 && this.lineN > 6 ? 3 : Math.floor(Math.random() * 3))];
     // the more the player has spoken their name, the more often the Echo uses Daniel's own voice
     if (id !== 'ECHO17_04' && Math.random() < [0.08, 0.3, 0.55, 0.75][Math.min(3, G.state.nameSpoken | 0)]) id += 'D';
-    G.say(id, { pos: this.echo.group, fx: 'echo', inhuman: clamp(0.15 + this.catches * 0.15 + this.t / 240, 0, 1), wait: false, ref: 3, reverb: 0.4, rate: 0.96 + Math.random() * 0.08 }).catch(() => {});
+    G.say(id, { mouth: this.echo.rig, pos: this.echo.group, fx: 'echo', inhuman: clamp(0.15 + this.catches * 0.15 + this.t / 240, 0, 1), wait: false, ref: 3, reverb: 0.4, rate: 0.96 + Math.random() * 0.08 }).catch(() => {});
     if (G.state.nameSpoken >= 2 && Math.random() < 0.6) G.say('ECHO17_03D', { pos: this.echo.group, fx: 'none', wait: false, ref: 3, reverb: 0.4, vol: 0.5, rate: 1.1, who: 'Эхо' }).catch(() => {});
   }
 
@@ -153,18 +152,18 @@ export class Chase {
     try {
       if (G.hiding && G.hiding.spot) { const st = G.hiding.spot; P.hidden = null; G.hiding = null; G.hideInter = null; st.hidden = false; st.busy = false; st.door.rotation.y = -1.9; P.pos.set(st.group.position.x + 0.0, P.pos.y, st.group.position.z + 0.9); }
       // face: it fills the view
-      const cam = P.camera, f = P.forward; const ep = V(P.pos.x + f.x * 0.8, this.a.origin.y, P.pos.z + f.z * 0.8); this.echo.place(ep.x, ep.y, ep.z, Math.atan2(-f.x, -f.z)); this.echo.group.visible = true; this.echo.setPose('reach');
-      const head = this.echo.fig.userData.parts.head; head.rotation.set(0.1, 0, 0.5); this.echo.lookAt = false;
+      const fl = P.flatForward, ep = V(P.pos.x + fl.x * 0.95, this.a.origin.y, P.pos.z + fl.z * 0.95); this.echo.place(ep.x, ep.y, ep.z, Math.atan2(-fl.x, -fl.z)); this.echo.group.visible = true; this.echo.lookAt = false; this.echo.rig.walk(false); this.echo.rig.gait = 0; this.echo.grab();
       const r = G.renderer.params; const dur = first ? 1.9 : 0.75;
       G.audio.play(first ? 'stinger' : 'stingerSoft', { vol: first ? 1 : 0.7, reverb: 0.2 }); if (first) { G.audio.play('screamMany', { vol: 0.8, reverb: 0.3 }); G.audio.play('screamLow', { vol: 0.8 }); }
-      P.shake = 1; r.flash = first ? 1 : 0.6; r.tear = first ? 1 : 0.5; r.vhs = 1; const t0 = G.time; await G.wait(0.08); await P.lookAtPoint(V(this.echo.pos.x, this.echo.pos.y + 1.6, this.echo.pos.z), 0.1);
-      await G.wait(dur); G.ui.fade(1, 0.25); await G.wait(0.3);
+      P.shake = 1; r.flash = first ? 1 : 0.6; r.tear = first ? 1 : 0.5; r.vhs = 1; const t0 = G.time; await G.wait(0.08); P.fov = 60; P.focus = 60; await P.lookAtPoint(this.echo.headPoint(0.0), 0.1);
+      // the picture tears hard at first, then the face can be seen
+      await G.wait(first ? 0.25 : 0.1); r.tear = first ? 0.22 : 0.15; r.vhs = 0.35; await G.wait(dur - 0.2); r.tear = 1; r.vhs = 1; G.ui.fade(1, 0.25); await G.wait(0.3);
       // withdraw, restore the player (where they stood, or a few meters back if the Echo is still close), nothing is lost
-      r.flash = 0; r.tear = 0; r.vhs = 0; this.echo.lookAt = true; this.echo.hide(); this.echo.light.intensity = 0;
+      r.flash = 0; r.tear = 0; r.vhs = 0; this.echo.lookAt = true; P.focus = null; P.fov = P.fovBase; this.echo.hide(); this.echo.letGo(); this.echo.setPose('reach', 0); this.echo.light.intensity = 0;
       const back = this.stepBackPoint(); if (back) { P.teleport(back.x, back.y, back.z, P.yaw); }
       const far = this.farNode(P.pos); this.echo.place(far.x, this.a.origin.y, far.z, 0); this.state = 'withdrawn'; this.withdrawT = 9 + this.catches * 2; this.target = null; this.checked = false;
       await G.wait(0.4); await G.ui.fade(0, 0.6); G.lockControls(false); P.shake = 0.1; G.setFear(0.6); G.audio.play('breathLow', { vol: 0.5, pos: G.behind(1.0) });
-    } catch (e) { G.lockControls(false); G.ui.fade(0, 0.2); this.state = 'withdrawn'; this.withdrawT = 6; throw e; }
+    } catch (e) { P.focus = null; this.echo.letGo(); G.lockControls(false); G.ui.fade(0, 0.2); this.state = 'withdrawn'; this.withdrawT = 6; throw e; }
   }
   stepBackPoint() {
     const P = this.G.player, e = this.pos; if (Math.hypot(P.pos.x - e.x, P.pos.z - e.z) > 9) return null; let best = null;

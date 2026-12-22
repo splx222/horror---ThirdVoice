@@ -25,7 +25,7 @@ export function register(S) {
   // ======================= 7. medical wing =======================
   S.register(7, async (G) => {
     const med = G.world.ensure('medical'), P = G.player; MED = med;
-    if (G.fired('arrivedMed')) G.world.addVisible('medical'); else { G.world.show('medical'); const sp = med.spawns.landing; P.teleport(sp.x, sp.y, sp.z, sp.yaw); G.fire('arrivedMed'); }
+    if (G.fired('arrivedMed') && !S.unplaced) G.world.addVisible('medical'); else { G.world.show('medical'); const sp = med.spawns.landing; P.teleport(sp.x, sp.y, sp.z, sp.yaw); G.fire('arrivedMed'); }
     S.prep(7); S.equip(); G.ui.setHudVisible(true); G.hands.setVisible(true); G.world.zoneLock = null; G.world.setMood(MED_MOOD); G.setFear(0.3); G.lockControls(false); G.world.refresh();
     G.audio.setAmbience({ roomtone: 0.3, ventilation: 0.15 }, 3);
     // (areas behind the player are no longer unloaded: their stairs and floors must stay; far areas are simply not drawn)
@@ -35,7 +35,7 @@ export function register(S) {
     S.watch((dt) => {
       const d = dist2(P, glassPt);
       if (stage === 0 && d < 13 && inCorr(P) && S.looking(glassPt, { cos: 0.8, dist: 16, los: false })) {
-        stage = 1; sil.visible = true; sil.position.set(M.silStart[0], 0, M.silStart[1]); G.audio.play('drone', { pos: med.W(M.silStart[0], 1.5, M.silStart[1]), vol: 0.35, ref: 2 }); G.setFear(0.55);
+        stage = 1; sil.visible = true; sil.rotation.y = 0; sil.userData.rig.walk(false); sil.position.set(M.silStart[0], 0, M.silStart[1]); G.audio.play('drone', { pos: med.W(M.silStart[0], 1.5, M.silStart[1]), vol: 0.35, ref: 2 }); G.setFear(0.55);
       } else if (stage === 1) {
         t2 += dt; if (d < 4.0 || t2 > 14) { stage = 2; t2 = 0; lamp.setOn(false); G.audio.play('lightsOut', { pos: lamp.pos, vol: 0.7, ref: 2 }); sil.position.set(M.silNear[0], 0, M.silNear[1]); }
       } else if (stage === 2) {
@@ -117,10 +117,10 @@ export function register(S) {
         if (v.stepsBehind % 2 === 1) { for (let i = 0; i < 3; i++) { G.audio.step('tile', { pos: behindPt(2.4 - i * 0.5), vol: 0.9, ref: 1, rate: 1.25 }); await G.wait(0.27); } }
         G.setFear(0.55); } },
       // 2. a shadow passes behind the observation glass
-      { id: 'ev_shadow', test: () => inCorr(P) && dist2(P, M.silGlass) < 12 && S.looking(M.silGlass, { cos: 0.55, dist: 16, los: false }), loose: () => inCorr(P) && S.looking(M.silGlass, { cos: 0.35, dist: 26, los: false }), run: async () => {
-        const [p0, p1] = M.silWalk; M.o1Lamp.mode = 'dying'; sil.visible = true; sil.position.set(p0[0], 0, p0[1]); sil.rotation.y = Math.atan2(-(p1[0] - p0[0]), -(p1[1] - p0[1]));
+      { id: 'ev_shadow', test: () => inCorr(P) && dist2(P, M.silGlass) < 5 && Math.abs(P.pos.x - M.silGlass.x) < 2.6 && S.looking(M.silGlass, { cos: 0.55, dist: 16, los: false }), loose: () => inCorr(P) && dist2(P, M.silGlass) < 7 && Math.abs(P.pos.x - M.silGlass.x) < 4 && S.looking(M.silGlass, { cos: 0.35, dist: 26, los: false }), run: async () => {
+        const [p0, p1] = M.silWalk; M.o1Lamp.mode = 'dying'; sil.visible = true; sil.position.set(p0[0], 0, p0[1]); sil.rotation.y = Math.atan2(p1[0] - p0[0], p1[1] - p0[1]); const sr = sil.userData.rig; sr.walk(true, 0.52); sr.gait = 1;
         G.audio.play('wheelchair', { pos: W(p0[0], 0.5, p0[1]), vol: 0.3, ref: 2, rate: 1.4 });
-        await tween(G, 1.5, (k) => { sil.position.x = p0[0] + (p1[0] - p0[0]) * k; sil.position.z = p0[1] + (p1[1] - p0[1]) * k + 0.3 * Math.sin(k * 3); }); sil.visible = false; M.o1Lamp.mode = 'bad'; } },
+        await tween(G, 2.0, (k) => { const x = p0[0] + (p1[0] - p0[0]) * k; sr.advance(Math.abs(x - sil.position.x) * 1.03); sil.position.x = x; sil.position.z = p0[1] + (p1[1] - p0[1]) * k + 0.3 * Math.sin(k * 3); }); sil.visible = false; sr.walk(false); sr.gait = 0; M.o1Lamp.mode = 'bad'; } },
       // 3. a closed door opens by itself (one of two, chosen per playthrough), while the player is not looking at it
       { id: 'ev_door', test: () => inCorr(P) && G.fired('d1') && dist2(P, selfDoor.pt) < 12 && lookAway(selfDoor.pt), loose: () => inCorr(P) && dist2(P, selfDoor.pt) < 24 && lookAway(selfDoor.pt), run: async () => {
         const d = selfDoor.door; if (d.isOpen) return; d.setOpen(0.8, { slow: true }); G.setFear(0.5); } },
@@ -171,24 +171,25 @@ export function register(S) {
     const LONG = ['M1', 'NW', 'SW', 'WC'];
     await G.until(() => med.inRect(LONG, P.pos));
     G.setFear(0.6); G.audio.setAmbience({}, 3.5); await G.wait(3.8);
-    // put it at the far end of that corridor: up to 26 m away, on the side with more room
+    // put it at the far end of that corridor: about 11 m away: near enough to see what is wrong with it, on the side with more room
     const r = med.rectAt(P.pos) && LONG.includes(med.rectAt(P.pos).id) ? med.rectAt(P.pos) : med.rects.M1, ax = r.x1 - r.x0 >= r.z1 - r.z0 ? 'x' : 'z';
     const lo = (ax === 'x' ? r.x0 : r.z0) + 1.2, hi = (ax === 'x' ? r.x1 : r.z1) - 1.2, me = ax === 'x' ? P.pos.x : P.pos.z, dirW = hi - me > me - lo ? 1 : -1;
-    const far = Math.max(lo, Math.min(hi, me + dirW * 26)), mid = ax === 'x' ? (r.z0 + r.z1) / 2 : (r.x0 + r.x1) / 2;
+    const far = Math.max(lo, Math.min(hi, me + dirW * 11)), mid = ax === 'x' ? (r.z0 + r.z1) / 2 : (r.x0 + r.x1) / 2;
     const ex = ax === 'x' ? far : mid, ez = ax === 'x' ? mid : far, ey = med.origin.y;
     const thin = { ...MED_MOOD, fog: [0x0e1614, 0.02] }; for (const z of med.zones) z.mood = thin; G.world.setMood(thin);
     // wait until the player looks away from the far end, then put it there
     await G.until(() => !S.looking(V(ex, ey + 1.5, ez), { cos: 0.4, dist: 80, los: false }), 8).catch(() => {});
-    echo.setForm('first'); echo.place(ex, ey, ez, 0); echo.faceTo(P.pos); echo.show(); echo.light.intensity = 4; echo.lookAt = true; echo.setPose('tilt');
+    echo.setForm('first'); echo.place(ex, ey, ez, 0); echo.faceTo(P.pos); echo.show(); echo.light.intensity = 11; echo.lookAt = true; echo.setPose('tilt');
     G.audio.play('droneHigh', { loop: false, vol: 0.2, pos: echo.group, ref: 6 });
     const seen = () => S.looking(V(ex, ey + 1.6, ez), { cos: 0.9, dist: 80, los: false });
     let waited = 0; await G.until(() => { waited += G.dt; if (waited > 9) { G.audio.play('lampBuzz', { vol: 0.4, pos: V(ex, ey + 2.5, ez), ref: 3 }); waited = 0; } return seen(); });
+    S.watch(() => { P.focus = echo.group.visible && S.looking(V(ex, ey + 1.5, ez), { cos: 0.95, dist: 80, los: false }) ? 40 : null; });
     G.setFear(0.8); await G.wait(3.4);
     echo.wave(3.4); await G.wait(3.8); await G.wait(1.2);
-    await G.say('ECHO_MAMA', { pos: echo.group, fx: 'none', ref: 4, reverb: 0.5 });
+    await G.say('ECHO_MAMA', { mouth: echo.rig, pos: echo.group, fx: 'none', ref: 4, reverb: 0.5 });
     await G.wait(0.5);
     // all lamps go out at once
-    G.audio.play('lightsOut', { vol: 1, reverb: 0.3 }); for (const l of med.lamps) l.setOn(false); G.flashlight.flickerFor && G.flashlight.flickerFor(1.0); G.player.shake = 0.3; echo.hide(); echo.light.intensity = 0;
+    G.audio.play('lightsOut', { vol: 1, reverb: 0.3 }); for (const l of med.lamps) l.setOn(false); G.flashlight.flickerFor && G.flashlight.flickerFor(1.0); G.player.shake = 0.3; echo.hide(); echo.light.intensity = 0; P.focus = null;
     // a few fast footsteps pass the player
     const f = new THREE.Vector3(P.pos.x, P.pos.y, P.pos.z);
     for (let i = 0; i < 7; i++) { const k = i / 6; G.audio.step('tile', { pos: V(ex + (f.x - ex) * k + (i === 6 ? 0.5 : 0), ey + 0.1, ez + (f.z - ez) * k), vol: 0.95, ref: 1.2, rate: 1.3 }); await G.wait(0.17); }

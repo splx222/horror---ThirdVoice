@@ -1,0 +1,26 @@
+<!doctype html><meta charset="utf8"><title>handlab</title><link rel="icon" href="data:,"><style>body{margin:0;background:#222}canvas{display:block;width:100vw;height:100vh}</style><canvas id="c"></canvas>
+<script type="module">
+// Every grip and pose of the first-person hands on one sheet: HL.grips(), HL.poses(), HL.close(pose|grip, [views])
+import * as THREE from 'three';
+import * as P from '/src/world/props.js';
+import { Hands, Flashlight } from '/src/engine/hands.js';
+const gl = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true, preserveDrawingBuffer: true }); const W = innerWidth, H = innerHeight; gl.setSize(W, H, false); gl.outputColorSpace = THREE.SRGBColorSpace;
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x30343a); scene.add(new THREE.HemisphereLight(0xdfe6ee, 0x5a5048, 1.6)); const key = new THREE.DirectionalLight(0xfff0dc, 2.2); key.position.set(-1.2, 2, 1.4); scene.add(key);
+const cam = new THREE.PerspectiveCamera(75, 16 / 9, 0.02, 50); cam.rotation.order = 'YXZ'; cam.position.set(0, 1.62, 0); scene.add(cam);
+const G = { scene, time: 0, dt: 0.016, examining: false, flashlight: null, addTicker: () => () => {}, until: async () => {}, wait: async () => {}, player: { camera: cam, yaw: 0, pitch: 0, speed: 0, running: false, tremor: 0, seat: null } };
+const h = new Hands(G); G.hands = h; const { POSES } = h; if (h.load) await h.load;
+G.camera = cam; const fl = new Flashlight(G); const arm = (s) => h.arms[s]; const cellCam = new THREE.PerspectiveCamera(30, 16 / 9, 0.01, 20);
+const settle = (n = 60) => { for (let i = 0; i < n; i++) { G.time += 0.05; h.update(0.05); } scene.updateMatrixWorld(true); };
+function cell(i, cols, rows, c) { const w = W / cols, hh = H / rows, x = (i % cols) * w, y = H - (Math.floor(i / cols) + 1) * hh; gl.setViewport(x, y, w, hh); gl.setScissor(x, y, w, hh); gl.setScissorTest(true); c.aspect = w / hh; c.updateProjectionMatrix(); gl.render(scene, c); }
+// look at a hand from a direction given in the hand's own frame (fingers -z, back +y, thumb -x for the right hand)
+function aimAt(side, dir, dist = 0.42, at = [0, -0.005, -0.07], up = [0, 0, -1]) { const hd = arm(side).userData.hand, s = side === 'R' ? 1 : -1; const c = hd.localToWorld(new THREE.Vector3(at[0] * s, at[1], at[2])), p = hd.localToWorld(new THREE.Vector3(at[0] * s + dir[0] * s, at[1] + dir[1], at[2] + dir[2]).sub(new THREE.Vector3(at[0] * s, at[1], at[2])).normalize().multiplyScalar(dist).add(new THREE.Vector3(at[0] * s, at[1], at[2]))); cellCam.position.copy(p); const q = hd.getWorldQuaternion(new THREE.Quaternion()); cellCam.up.set(...up).applyQuaternion(q); cellCam.lookAt(c); }
+const setGrip = (side, g) => { arm(side).userData.grip = g; h._fingers(arm(side), g, 0, 0); arm(side).updateMatrixWorld(true); };
+const VIEWS = { back: [0, 1, 0.12], palm: [0, -1, 0.12], thumb: [-1, 0.25, 0], little: [1, 0.2, 0], front: [0, 0.35, -1] };
+window.HL = { h, G, THREE, P,
+  grips(side = 'R', gs = [0, 0.3, 0.55, 0.8, 1], vs = ['back', 'palm', 'thumb', 'front']) { h.pose(side, 'reach'); settle(); let i = 0; for (const v of vs) for (const g of gs) { setGrip(side, g); aimAt(side, VIEWS[v], 0.44, undefined, v === 'front' ? [0, 1, 0] : [0, 0, -1]); cell(i++, gs.length, vs.length, cellCam); } return 1; },
+  // what the player sees
+  poses(list = ['reach', 'push', 'grab', 'examine', 'hug', 'offer', 'ear', 'ready', 'wheel', 'flashPeek', 'tapePeek', 'reachL'], cols = 4) { let i = 0; const rows = Math.ceil(list.length / cols); for (let n of list) { let sd = 'R'; if (n.endsWith('L')) { sd = 'L'; n = n.slice(0, -1); } h.release('R'); h.release('L'); h.peek.R = h.peek.L = null; h.pose('R', 'rest'); h.pose('L', 'rest'); G.player.seat = n === 'ready' || n === 'wheel' ? { yaw: 0 } : null; if (n === 'hug') h.both('hug'); else h.pose(sd, n); if (n === 'flashPeek') { fl.mesh.userData.stow = false; h.hold('R', fl.mesh, [0, -0.028, -0.1], [0, 0, 0]); } if (n === 'tapePeek') { h.pose('R', 'rest'); h.pose('L', 'tapePeek'); h.hold('L', P.recorderMesh(), [0, -0.05, -0.055], [0, 0, Math.PI]); } settle(); if (n === 'flashPeek' || n === 'tapePeek') { const sd2 = n === 'flashPeek' ? 'R' : 'L'; h.held[sd2].visible = true; } cam.fov = 75; cell(i++, cols, rows, cam); } G.player.seat = null; return 1; },
+  one(side, pose, g, v, dist = 0.4, at) { h.pose(side, pose); settle(); if (g !== null) setGrip(side, g); aimAt(side, VIEWS[v] || v, dist, at); cell(0, 1, 1, cellCam); return 1; },
+};
+window.READY = true;
+</script>

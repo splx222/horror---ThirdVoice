@@ -3,11 +3,11 @@ import * as THREE from 'three';
 import { V } from './story.js';
 import { TAPES } from '../data/documents.js';
 import { tween } from '../interaction/devices.js';
-import { runFeed, crtOn, drawClip, CLIP_LEN, drawStatic } from '../world/feeds.js';
+import { runFeed, crtOn, drawClip, CLIP_LEN, drawStatic, filmsReady, FILM_RES } from '../world/feeds.js';
 import { ARCH_MOOD, VHS_MOOD, CHILD_MOOD, CHILD_DARK } from '../world/areas/archive.js';
 
 function enterArchive(G, a, key = 'passage') {
-  if (G.fired('arrivedArch')) G.world.addVisible('archive');
+  if (G.fired('arrivedArch') && G.player.pos.lengthSq() > 0.01) G.world.addVisible('archive');
   else { G.world.show('archive'); const sp = a.spawns[key]; G.player.teleport(sp.x, sp.y, sp.z, sp.yaw); G.fire('arrivedArch'); G.world.refresh(); }
 }
 
@@ -52,13 +52,14 @@ export function register(S) {
   // ======================= 12. earlier attempts =======================
   S.register(12, async (G) => {
     const a = G.world.ensure('archive'), P = G.player; enterArchive(G, a, 'video'); G.world.addVisible('archive');
-    S.prep(12); S.equip(); G.ui.setHudVisible(true); G.world.zoneLock = null; G.setFear(0.4);
+    filmsReady('gate', 'lift', 'chamber', 'home', 'director'); S.prep(12); S.equip(); G.ui.setHudVisible(true); G.world.zoneLock = null; G.setFear(0.4);
     setTimeout(() => { try { G.world.ensure('child'); } catch (e) { console.error(e); } }, 300);
     const tv = a.props.tv, tvPos = a.props.tvPos, vcrPos = a.props.vcrPos; let playing = false, watched = 0; const done = new Set();
     const play = async (i) => {
       if (playing) return; playing = true; const g = a.props.vtapes[i]; G.hands.touch('R', vcrPos, 0.3); await G.wait(0.45); g.visible = false;
-      G.audio.play('cassetteInsert', { pos: vcrPos, vol: 0.7, ref: 1 }); await G.wait(0.9); const stopFeed = runFeed(G, tv, (c, t) => drawClip(c, t, i), 12);
+      G.audio.play('cassetteInsert', { pos: vcrPos, vol: 0.7, ref: 1 }); await G.wait(0.9); const stopFeed = runFeed(G, tv, (c, t) => drawClip(c, t, i), 24, FILM_RES);
       const lp = G.audio.play('vcr', { loop: true, pos: tvPos, vol: 0.5, ref: 1 }), st = G.audio.play('static', { loop: true, pos: tvPos, vol: 0.05, ref: 1 }); G.setFear(0.5);
+      const lean = G.addTicker(() => { P.focus = S.looking(V(tvPos.x, tvPos.y, tvPos.z), { cos: 0.93, dist: 3.4, los: false }) ? 27 : null; }); // he leans in to the picture
       try {
         const len = CLIP_LEN[i];
         if (i === 3) { G.bg(async () => { await G.wait(1.2); await G.say('LDAN_01', { pos: tvPos, fx: 'tape', ref: 1 }); await G.wait(2.0); await G.say('LDAN_02', { pos: tvPos, fx: 'tape', ref: 1 }); }); }
@@ -68,7 +69,7 @@ export function register(S) {
         await G.wait(len);
         G.audio.play('staticBurst', { pos: tvPos, vol: 0.5, ref: 1 });
       } finally {
-        stopFeed(); crtOn(tv, false); if (lp) lp.stop(0.2); if (st) st.stop(0.2); G.audio.play('tapeStop', { pos: vcrPos, vol: 0.5, ref: 1 }); g.visible = true; playing = false;
+        lean(); P.focus = null; stopFeed(); crtOn(tv, false); if (lp) lp.stop(0.2); if (st) st.stop(0.2); G.audio.play('tapeStop', { pos: vcrPos, vol: 0.5, ref: 1 }); g.visible = true; playing = false;
       }
       done.add(i); watched++; G.setFear(0.4);
     };

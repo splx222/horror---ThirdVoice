@@ -411,8 +411,8 @@ export function* buildChild(G, world) {
   K.wall('CR', 'e', -47.8, 2.1, P.wallClock('23:47')); a.props.clockPos = a.W(X1 - 0.3, 2.1, -47.8);
   K.wall('CR', 'n', -220.3, 1.7, F.framedPicture(0.5, 0.38, 0));
   yield* K.doneSteps();
-  // Ending A: he lies in this bed, his mother on a chair at its foot
-  a.props.endA = { bed: [-220.4, -49.4], yaw: -1.3, mom: [-218.8, -48.75, -PI / 2], chair: [-218.6, -48.75, -PI / 2], mouth: [-219.0, 1.2, -48.8] };
+  // Ending A: he lies in this bed, his mother on a chair beside it, close enough to take his hand
+  a.props.endA = { bed: [-220.4, -49.4], yaw: -1.66, mom: [-219.4, -48.72, -1.9], chair: [-219.21, -48.66, -1.9], mouth: [-219.5, 1.2, -48.76], meet: [-219.86, 0.82, -49.05], meetDir: [0.1, -0.15, 1] };
   a.spawn('child', WX, 0, -47.0, 0);
   a.zone([X0, -3, Z0], [X1, 4, Z1], { name: 'child-room', reverb: 'child', wet: 0.4, amb: { birds: { vol: 0.18 }, clockTick: { vol: 0.06 }, roomtone: { vol: 0.12 } }, mood: CHILD_MOOD, priority: 6 });
   yield* a.bakeSteps();

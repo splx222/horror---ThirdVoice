@@ -9,6 +9,7 @@ import { placer } from '../place.js';
 import * as P from '../props.js';
 import * as F from '../furnish.js';
 import { mat, flat, boxGeo } from '../../engine/textures.js';
+import { makeFigure } from '../figures.js';
 import { addLever, addLocker } from '../../interaction/devices.js';
 
 export const MED_MOOD = { fog: [0x0e1614, 0.034], ambient: [0x3c4a48, 0.95], hemi: [0x4a5c5a, 0x16201e, 0.55], bg: 0x0e1614 };
@@ -187,7 +188,7 @@ function fObs1(G, a, K, L) {
   const dk = P.desk(1.4, 0.6, { drawers: false }); K.against('O1', 'n', -129.5, dk); K.on(P.crtMonitor({ s: 0.8 }), -129.8, 0.765, -47.55, 0);
   K.solid(P.chair({}), -129.2, -46.6, PI, 0.2);
   const ch = P.chair({}); K.put(ch, -126.2, -45.6, 1.0, 0, a.group); a.props.o1Chair = ch; a.props.o1ChairPos = ch.getWorldPosition(new THREE.Vector3()).setY(a.origin.y + 0.4);
-  const sil = P.humanoid({ cloth: 0x060606, pants: 0x060606, skin: 0x0a0a0a, hair: 0x050505 }); sil.position.set(-129.4, 0, -43.2); sil.visible = false; a.add(sil); a.props.silhouette = sil; P.poseFigure(sil, 'stand');
+  const sil = makeFigure('echo-first', { dark: true, pose: 'stand' }); sil.userData.rig.breath = 0; sil.position.set(-129.4, 0, -43.2); sil.visible = false; a.add(sil); a.props.silhouette = sil;
   K.wall('O1', 'e', -44.0, 1.5, P.mirror(0.9, 0.7, false));
 }
 function fObs2(G, a, K, L) {
