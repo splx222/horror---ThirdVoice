@@ -35,7 +35,7 @@ export function* buildGround(G, world) {
   const inv = (x0, z0, x1, z1) => a.addCol(x0, 0, z0, x1, 4, z1, { occ: 0, view: false });
   inv(-5.2, -9, -4.2, 14); inv(4.2, -9, 5.2, 14); inv(-5.2, 14, 5.2, 15);        // road corridor before the gate
   inv(-13, -33, -12.4, -9); inv(12.4, -33, 13, -9);                                // yard side fences
-  inv(-13, -9.4, -4.2, -8.8); inv(4.2, -9.4, 13, -8.8);                              // fence line either side of gate
+  inv(-13, -9.4, -3.4, -8.8); inv(3.4, -9.4, 13, -8.8);                              // fence line either side of gate, right up to its posts
   // ---------------- forest (instanced) ----------------
   {
     const N = 260, trunkG = new THREE.CylinderGeometry(0.2, 0.32, 9, 6), coneG = new THREE.ConeGeometry(2.3, 5.2, 7), coneG2 = new THREE.ConeGeometry(1.7, 4.4, 7);
@@ -81,6 +81,8 @@ export function* buildGround(G, world) {
       await new Promise((res) => { let t = 0; const stop = G.addTicker((dt) => { t += dt; const k = Math.min(1, t / 2.6), e = k * k * (3 - 2 * k); for (const l of gate.leaves) l.g.rotation.y = -l.s * e * 1.45; if (k >= 1) { stop(); res(); } }); });
       gate.col.enabled = false; gate.open = true; gate.busy = false;
     };
+    // at once, without the animation: a continued game has to find the gate as the story left it (the area is built with it shut)
+    gate.set = (open) => { for (const l of gate.leaves) l.g.rotation.y = open ? -l.s * 1.45 : 0; gate.col.enabled = !open; gate.open = open; gate.busy = false; gate.it.enabled = false; };
   }
   // ---------------- lamp pole near gate ----------------
   a.box(3.6, 3, -5.2, 0.16, 6, 0.16, ['woodDark', 0x777066], { texel: 2 }); a.box(3.0, 5.85, -5.2, 1.2, 0.12, 0.12, ['woodDark', 0x777066]); a.box(2.5, 5.7, -5.2, 0.4, 0.15, 0.3, ['metalDark', 0x888]);

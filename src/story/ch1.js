@@ -127,7 +127,7 @@ export function register(S) {
 
   // ======================= 3. guard post =======================
   S.register(3, async (G) => {
-    const a = G.world.ensure('ground'); G.world.show('ground'); S.startWeather(); S.prep(3);
+    const a = G.world.ensure('ground'); G.world.show('ground'); S.startWeather(); S.prep(3); a.gate.set(true);
     if (S.unplaced) { G.player.setSeat(null); G.player.teleport(0, 0, -35.5, 0); G.world.zoneLock = null; G.world.refresh(); }
     G.ui.setHudVisible(true); G.hands.setVisible(true);
     S.hint(() => G.flashlight.on || G.state.power.guard, () => G.sub('F — включить фонарик', null, 3.5), 5, 60);
@@ -186,7 +186,7 @@ export function register(S) {
   // 30 m apart; the admin wing is made visible behind the closed doors before arrival, and at the stop only the player's
   // height changes (lights, sounds and view carry over), so there is no fade, no dip in the light and no build or compile.
   S.register(4, async (G) => {
-    const a = G.world.ensure('ground'); G.world.show('ground'); S.prep(4); S.equip(); G.ui.setHudVisible(true);
+    const a = G.world.ensure('ground'); G.world.show('ground'); S.prep(4); a.gate.set(true); S.equip(); G.ui.setHudVisible(true);
     const cabin = a.props.cabin; const P = G.player;
     if (S.unplaced || !G.fired('elevatorOpen')) { cabin.lamp.setOn(true); cabin.setDoors(1); P.teleport(13.6, 0, -39, Math.PI / 2); G.world.zoneLock = null; }
     G.lockMove(false);

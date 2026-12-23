@@ -113,3 +113,4 @@
 - Scene 9 shadow: it only crosses the observation room while the player stands in front of the glass, so it cannot be spent unseen.
 - "Continue": every scene places the player itself when the game has just been loaded, and the black start screen is lifted. Before, continuing from scene 2 onward showed only black.
 - Furniture-top and floor checks (room scares, extra tapes, where the phone appears) test only the triangles around each spot, collected over several frames (`trisIn` in `src/world/surfaces.js`), because rays against the merged area meshes froze the picture for 30–140 ms on entering a room.
+- The gate is built shut, so every scene that needs it otherwise sets it (`gate.set` in `src/world/areas/ground.js`): open from scene 3 on and in Ending B (it was shut after "Continue", with no way to the car), shut again in Ending C, which must look like the start. The fence now reaches the gate posts.

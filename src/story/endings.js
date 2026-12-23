@@ -87,8 +87,8 @@ export function register(S) {
     // dawn in the forest
     const a = G.world.ensure('ground'); G.world.show('ground'); G.world.refresh && G.world.refresh(); S.startWeather();
     for (const z of a.zones) { z.mood = z.name === 'car' ? { ...DAWN, ambient: [0x9a9ca8, 1.5] } : DAWN; if (z.name === 'outdoors' || z.name === 'doorway') { z.rain = 0; z.amb = { birds: { vol: 0.45 }, wind: { vol: 0.18 }, forest: { vol: 0.25 } }; } if (z.name === 'car') { z.rain = 0; z.amb = { wind: { vol: 0.1, lp: 800 }, birds: { vol: 0.12, lp: 1800 } }; } }
-    G.world.rainTarget = 0; const car = a.props.car; car.setLights(false); car.wipersOn = false; car.dropsOff(); car.setClock && car.setClock('06:12');
-    G.world.setMood(DAWN, true); const sp = a.spawns.dawn; P.teleport(sp.x, sp.y, sp.z, 2.77); G.world.zoneLock = null; G.world.zone = null; G.hands.pose('R', 'rest');
+    G.world.rainTarget = 0; a.gate.set(true); const car = a.props.car; car.setLights(false); car.wipersOn = false; car.dropsOff(); car.setClock && car.setClock('06:12');
+    G.world.setMood(DAWN, true); const sp = a.spawns.dawn; P.teleport(sp.x, sp.y, sp.z, 2.57); /* facing the open gate, the car in view beyond it */ G.world.zoneLock = null; G.world.zone = null; G.hands.pose('R', 'rest');
     G.audio.setAmbience({ birds: 0.45, wind: 0.18, forest: 0.25 }, 0.1);
     await G.ui.fade(0, 3.5); G.lockControls(false); G.setFear(0.1);
     // walk to the car
@@ -143,7 +143,7 @@ export function register(S) {
     // rain, the car, 23:47
     const a = G.world.ensure('ground'); G.world.show('ground'); G.world.refresh && G.world.refresh(); G.world.zoneLock = null; el.visible = false;
     for (const z of a.zones) { if (z.name === 'car') z.mood = CARM; }
-    const car = a.props.car; car.setLights(true); car.wipersOn = true; car.rainOn = true; car.group.visible = true; car.rain.visible = true; car.setClock && car.setClock('23:47');
+    a.gate.set(false); const car = a.props.car; car.setLights(true); car.wipersOn = true; car.rainOn = true; car.group.visible = true; car.rain.visible = true; car.setClock && car.setClock('23:47');
     P.teleport(-0.4, 0, 0.2, 0); P.setSeat({ pos: car.seatEye.clone(), yaw: 0, yawRange: 2.6, pitchRange: 0.85, car: true }); P.seatInteract = false; P.fovBase = 74; G.hands.setVisible(true); G.hands.pose('R', 'wheel'); G.hands.pose('L', 'low'); G.hands.setAnchor('R', () => car.wheelPoint('R')); G.hands.setAnchor('L', () => car.wheelPoint('L'));
     G.world.zoneLock = a.zones.find((z) => z.name === 'car'); G.world.applyZone(G.world.zoneLock); G.world.rainTarget = 1; G.world.setMood(CARM, true); G.audio.setReverb('car', 0.3);
     G.audio.play('rain', { loop: true, vol: 0.5, lp: 1500, reverb: 0.1 }); await G.wait(0.1);
